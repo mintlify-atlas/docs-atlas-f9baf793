@@ -1,0 +1,422 @@
+---
+title: "Claude Code for DevOps and SRE Teams"
+description: "Apply the FIRE framework for K8s troubleshooting, incident response, and IaC workflows — with guardrails for production environments."
+---
+
+Claude Code fits naturally into DevOps and SRE workflows: analyzing logs, reviewing Terraform plans, drafting postmortems, and guiding Kubernetes troubleshooting in real time. The key is structure. Without a consistent approach, AI assistance during incidents creates noise rather than signal. The FIRE framework — First Response, Investigate, Remediate, Evaluate — gives you that structure, and this guide shows you how to apply it across the most common infrastructure scenarios.
+
+## The FIRE framework
+
+Every infrastructure diagnosis with Claude follows the same four-phase loop. The framework is designed around a critical constraint: **Claude proposes, you approve.** This is not optional for production environments.
+
+<CardGroup cols={2}>
+  <Card title="First Response" icon="bell">
+    Describe the symptom and give Claude enough context — service name, environment, time of onset, recent changes, and blast radius. Claude triages and tells you what to check first.
+  </Card>
+  <Card title="Investigate" icon="magnifying-glass">
+    Run the suggested commands and paste the output back. Claude analyzes, correlates across signals, and forms hypotheses. Iterate until the root cause is identified.
+  </Card>
+  <Card title="Remediate" icon="wrench">
+    Claude proposes a fix with exact commands and a risk assessment. You review and approve before anything runs. Never skip this gate, especially at 3 AM.
+  </Card>
+  <Card title="Evaluate" icon="clipboard-check">
+    After mitigation, Claude drafts the postmortem: blameless timeline, root cause chain, prevention action items. Run this within 24 hours while memory is fresh.
+  </Card>
+</CardGroup>
+
+<Note>
+  **Claude proposes, you approve.** This constraint is especially important for destructive operations (delete, scale down, restart), production environments, and security-sensitive changes. Build the approval gate into your workflow — not as an afterthought.
+</Note>
+
+### FIRE phase reference
+
+| Phase | Your role | Claude's role |
+|-------|-----------|---------------|
+| **First Response** | Describe symptom, provide context | Triage, prioritize checks |
+| **Investigate** | Run commands, paste output | Analyze, correlate, hypothesize |
+| **Remediate** | **Approve or reject** | Propose fix, explain impact |
+| **Evaluate** | Review, share learning | Generate postmortem, docs |
+
+---
+
+## Kubernetes troubleshooting
+
+Copy-paste these prompts, replacing `<bracketed>` values with your specifics. For persistent cluster context, install the K8s MCP server so Claude can query state directly.
+
+```json
+// ~/.claude.json
+{
+  "mcpServers": {
+    "kubernetes": {
+      "command": "npx",
+      "args": ["-y", "@anthropic/mcp-kubernetes"]
+    }
+  }
+}
+```
+
+<AccordionGroup>
+  <Accordion title="CrashLoopBackOff">
+    ```bash
+    kubectl describe pod <pod> -n <ns> | claude "Analyze this CrashLoopBackOff:
+    1. What's the exit code and what does it mean?
+    2. Check the last 5 restarts pattern (timing, consistent or escalating?)
+    3. Suggest 3 most likely root causes based on the events
+    4. Give me the exact commands to investigate each hypothesis"
+    ```
+
+    Common exit codes Claude will identify:
+    - **Exit 137**: OOMKilled — memory limit hit
+    - **Exit 1**: Application error — bad config or missing dependency
+    - **Exit 143**: SIGTERM — graceful shutdown timeout exceeded
+  </Accordion>
+
+  <Accordion title="OOMKilled">
+    ```bash
+    kubectl top pods -n <ns> && kubectl describe pod <pod> -n <ns> | claude "This pod was OOMKilled:
+    1. Compare requests vs limits vs actual usage
+    2. Is this a memory leak or under-provisioning?
+    3. If leak: what patterns suggest investigation paths?
+    4. If under-provisioned: suggest optimal resource settings based on this data"
+    ```
+
+    For recurring OOM with linear growth:
+    ```bash
+    claude "The pod restarts every 2 hours with OOMKilled.
+    Memory grows linearly from 200Mi to 512Mi limit before crash.
+    Language: Node.js 18
+    What are the top 3 things to check for memory leaks in this stack?"
+    ```
+  </Accordion>
+
+  <Accordion title="ImagePullBackOff">
+    ```bash
+    kubectl describe pod <pod> -n <ns> | claude "ImagePullBackOff diagnosis:
+    1. Is this an auth issue, network issue, or wrong image name?
+    2. What's the exact error message telling us?
+    3. Give me commands to verify the image exists and credentials work"
+    ```
+  </Accordion>
+
+  <Accordion title="Pending pod (not scheduling)">
+    ```bash
+    kubectl describe pod <pod> -n <ns> && kubectl describe nodes | claude "Pod stuck in Pending:
+    1. Is this resource constraints, node selectors, or affinity rules?
+    2. Which nodes were considered and why rejected?
+    3. What's the quickest fix vs proper solution?"
+    ```
+  </Accordion>
+
+  <Accordion title="Service not reachable">
+    ```bash
+    kubectl get svc,endpoints -n <ns> && kubectl describe svc <svc> -n <ns> | claude "Service not reachable:
+    1. Are there healthy endpoints?
+    2. Is the selector matching pods correctly?
+    3. Is it a network policy blocking traffic?
+    Give me diagnostic commands for each possibility"
+    ```
+  </Accordion>
+</AccordionGroup>
+
+### Production outage case study
+
+**Situation**: E-commerce platform, 3 AM page, checkout service returning 503s.
+
+```bash
+# F — First Response
+claude "INCIDENT: checkout-service returning 503s, started 10 min ago.
+Impact: 100% of checkout attempts failing.
+Environment: AWS EKS production, us-east-1.
+Recent changes: deployment 2 hours ago (new feature flag logic).
+What's the fastest diagnostic path?"
+
+# I — Investigate
+kubectl get pods -n checkout -l app=checkout-service
+# Output: 3/5 pods in CrashLoopBackOff
+
+kubectl logs checkout-service-xxx --previous | tail -50 | claude "Analyze crash logs"
+# Claude identifies: panic: nil pointer dereference in feature flag code
+
+# R — Remediate
+claude "Root cause: nil pointer in feature flag logic from recent deploy.
+Options: A) Rollback  B) Hotfix the nil check
+Which is faster and safer at 3 AM?"
+# Claude recommends rollback (faster, proven state)
+
+kubectl rollout undo deployment/checkout-service -n checkout
+# Service restored in 2 minutes
+
+# E — Evaluate (next day)
+claude "Create postmortem:
+Timeline: 3:02 AM alert, 3:15 AM root cause found, 3:17 AM rollback, 3:19 AM resolved
+Root cause: Feature flag nil pointer from commit abc123
+Impact: 15 minutes checkout downtime
+Format: Blameless, focused on prevention"
+```
+
+**Outcome**: 15-minute MTTR. A team that adopted the FIRE framework saw average MTTR drop from 45 minutes to 18 minutes (60% reduction) over three months. The biggest gains were consistency and documentation, not raw speed.
+
+---
+
+## Incident response workflow
+
+### Solo incident (3 AM pattern)
+
+<Steps>
+  <Step title="First Response (30 seconds)">
+    ```bash
+    claude "INCIDENT: API returning 500 errors on /checkout endpoint
+    Context: checkout-service, production-us-east-1, started 5 min ago
+    Recent changes: deployed v2.3.4 at 2:45 AM, added new payment provider
+    Current impact: ~30% of checkout requests failing
+    What are the 3 most critical things to check first?"
+    ```
+  </Step>
+
+  <Step title="Investigate (2-5 minutes)">
+    Run Claude's suggested commands and share output. Keep one terminal for commands, another for Claude.
+
+    ```bash
+    kubectl get pods -n checkout | claude "Quick assessment of this pod list"
+    kubectl logs -l app=checkout --since=5m | head -100 | claude "Analyze for error patterns"
+    kubectl rollout history deployment/checkout-service -n checkout | claude "What changed?"
+    ```
+  </Step>
+
+  <Step title="Remediate (with approval)">
+    ```bash
+    claude "Based on investigation:
+    - Root cause: [your understanding]
+    - Evidence: [key findings]
+
+    Propose remediation options:
+    1. Quick mitigation (restore service)
+    2. Proper fix (address root cause)
+
+    CONSTRAINT: I need to approve before any action. Show exact commands."
+    ```
+  </Step>
+
+  <Step title="Evaluate (post-incident)">
+    ```bash
+    claude "Create incident postmortem:
+
+    Timeline:
+    - 2:45 AM: Deployed v2.3.4
+    - 3:00 AM: First alerts fired
+    - 3:12 AM: Root cause identified
+    - 3:15 AM: Rollback initiated
+    - 3:17 AM: Service restored
+
+    Format: Blameless, focus on systems not people
+    Include: Action items with owners"
+    ```
+  </Step>
+</Steps>
+
+### Stakeholder communication
+
+```bash
+claude "Generate incident update for stakeholders:
+
+Incident: Checkout service degradation
+Current status: Mitigated, monitoring
+Impact: 15 minutes of 30% checkout failures
+ETA to full resolution: 2 hours (proper fix in next deploy)
+
+Audience: Non-technical executives
+Tone: Professional, reassuring, factual
+Length: 3 sentences max"
+```
+
+---
+
+## Infrastructure as Code
+
+### Terraform
+
+<Tabs>
+  <Tab title="Plan review">
+    ```bash
+    terraform plan -out=plan.txt && cat plan.txt | claude "Review this Terraform plan:
+    1. Any dangerous changes? (data loss, downtime)
+    2. Are the changes what we expect?
+    3. Any missing changes we should add?
+    4. Cost implications if visible"
+    ```
+  </Tab>
+
+  <Tab title="Module generation">
+    ```bash
+    claude "Generate a Terraform module for:
+    - AWS ECS Fargate service
+    - With ALB and target group
+    - Auto-scaling based on CPU
+    - Secrets from SSM Parameter Store
+
+    Conventions:
+    - Use for_each over count
+    - All resources tagged with var.tags
+    - Output the service URL and ARN"
+    ```
+  </Tab>
+
+  <Tab title="Drift detection">
+    ```bash
+    terraform plan -detailed-exitcode 2>&1 | tee drift.txt
+
+    cat drift.txt | claude "Analyze this Terraform drift:
+    1. What changed outside of Terraform?
+    2. Is this drift expected or concerning?
+    3. Should we import the changes or revert to Terraform state?
+    4. What's the safest remediation path?"
+    ```
+  </Tab>
+
+  <Tab title="State surgery">
+    ```bash
+    claude "I need to move a resource to a different state file:
+    Current state: terraform-prod/terraform.tfstate
+    Resource: aws_s3_bucket.logs
+    Target state: terraform-shared/terraform.tfstate
+
+    What's the safest procedure? Include rollback steps."
+    ```
+  </Tab>
+</Tabs>
+
+<Tip>
+  The [terraform-skill](https://github.com/antonbabenko/terraform-skill) by Anton Babenko (creator of terraform-aws-modules, 1B+ downloads) provides deep Terraform expertise for Claude: module structure, AWS/GCP/Azure patterns, state management, and CI/CD integration patterns.
+</Tip>
+
+### Ansible
+
+```bash
+# Playbook review
+cat playbook.yml | claude "Review this Ansible playbook:
+1. Idempotency issues?
+2. Security concerns?
+3. Error handling gaps?
+4. Performance optimizations?"
+
+# Role generation
+claude "Generate an Ansible role for:
+- Installing and configuring Nginx
+- SSL certificates via Let's Encrypt (certbot)
+- Hardened configuration (disable server tokens, etc.)
+- Log rotation
+
+Best practices: handlers for restarts, variables in defaults/main.yml"
+```
+
+### Security scanning
+
+```bash
+# Terraform security scan
+tfsec . --format=json | claude "Analyze these security findings:
+1. Prioritize by severity and exploitability
+2. Which are false positives in our context?
+3. For real issues: what's the fix?
+4. Which can we ignore with a documented reason?"
+
+# IAM policy review
+cat iam-policy.json | claude "Review this IAM policy:
+1. Does it follow least privilege?
+2. Any overly permissive actions? (*, admin, etc.)
+3. Resource constraints appropriate?
+4. Suggest a more restrictive version that still works"
+```
+
+---
+
+## Guardrails and security boundaries
+
+### What never to share with Claude
+
+| Data type | Why not | Alternative |
+|-----------|---------|-------------|
+| API keys, tokens | Could be cached or logged | Use placeholders: `<API_KEY>` |
+| Production secrets | Security risk | Describe the secret type, not value |
+| Customer PII | Privacy/compliance | Use anonymized examples |
+| Proprietary algorithms | IP protection | Describe behavior, not code |
+| Incident details with PII | Legal liability | Sanitize before sharing |
+
+### Approval gate for production
+
+Always require human approval before Claude-suggested commands touch production:
+
+```yaml
+# Production change checklist
+approval_required:
+  - kubectl delete
+  - kubectl scale (down)
+  - terraform destroy
+  - DROP TABLE / DELETE FROM
+  - rm -rf (outside tmp directories)
+  - Any production database write
+  - Any IAM policy change
+  - Any security group modification
+```
+
+<Warning>
+  **Never let Claude execute production changes autonomously.** Use the constraint `"CONSTRAINT: Show me the exact command but don't execute anything"` consistently. The explicit constraint in the prompt is your safety gate.
+</Warning>
+
+### When NOT to use Claude for DevOps
+
+- **Time-critical decisions under 30 seconds** — your muscle memory is faster
+- **Highly confidential incidents** — data breach investigations have legal implications
+- **Simple, obvious fixes** — if you already know the answer, just do it
+- **Compliance-restricted environments** — verify AI tools are permitted before use
+- **AI-specific security incidents** — prompt injection or MCP compromise requires a separate incident response procedure, not more AI
+
+### Claude's limitations for infrastructure work
+
+| Limitation | Impact | Workaround |
+|------------|--------|------------|
+| No real-time cluster state | Can't see current pod status | Use K8s MCP or paste kubectl output |
+| No direct API access | Can't call AWS/GCP APIs directly | Use MCP servers or share CLI output |
+| Context window limits | ~100K tokens max | Focus on relevant logs, not full dumps |
+| No persistent memory | Forgets between sessions | Use CLAUDE.md for project context |
+| Hallucination risk | May suggest invalid flags | Always verify commands before running |
+| No secrets access | Can't read vault/secrets | This is a feature — never share secrets with any LLM |
+
+---
+
+## Quick reference
+
+### Prompts by symptom
+
+| Symptom | Prompt pattern |
+|---------|----------------|
+| CrashLoopBackOff | `kubectl describe pod <pod> -n <ns> \| claude "Exit code? 3 likely causes? Investigation commands?"` |
+| OOMKilled | `kubectl top pods && describe pod \| claude "Leak or under-provisioned? Optimal resources?"` |
+| ImagePullBackOff | `kubectl describe pod \| claude "Auth, network, or wrong image? Verification commands?"` |
+| Pending pod | `kubectl describe pod && describe nodes \| claude "Resource, selector, or affinity issue?"` |
+| Service unreachable | `kubectl get svc,endpoints \| claude "Healthy endpoints? Selector match? Network policy?"` |
+| High latency | `[metrics] \| claude "Bottleneck: compute, network, or dependency?"` |
+| Disk full | `df -h && du -sh /* \| claude "What's consuming space? Safe to delete?"` |
+| SSL cert expiry | `openssl s_client -connect host:443 \| claude "Days until expiry? Renewal steps?"` |
+
+### MCP servers for DevOps
+
+| Server | Purpose | Install |
+|--------|---------|---------|
+| Kubernetes | Direct cluster access | `npx -y @anthropic/mcp-kubernetes` |
+| AWS | AWS API access | `npx -y @anthropic/mcp-aws` |
+| GCP | GCP API access | `npx -y @anthropic/mcp-gcp` |
+
+<CardGroup cols={2}>
+  <Card title="Observability" icon="chart-line" href="/ops/observability">
+    Monitor Claude Code session costs and set up team-wide usage tracking.
+  </Card>
+  <Card title="Team Adoption" icon="users" href="/ops/team-adoption">
+    Roll out Claude Code across engineering teams with a phased approach.
+  </Card>
+  <Card title="Security Hardening" icon="shield" href="/security/security-hardening">
+    Threat database, security hooks, and production safety rules.
+  </Card>
+  <Card title="MCP Servers" icon="plug" href="/workflows/mcp-servers">
+    Configure MCP servers for direct infrastructure access.
+  </Card>
+</CardGroup>

@@ -1,0 +1,135 @@
+{
+  "projectType": "general",
+  "projectName": "Claude Code Ultimate Guide",
+  "projectDescription": "A comprehensive, production-grade reference for Claude Code covering architecture, agentic workflows, security threat intelligence, methodologies (TDD/SDD/BDD), 228 templates, and a 271-question knowledge quiz — from beginner to power user.",
+  "theme": "maple",
+  "primaryColor": "#589ff4",
+  "lightColor": "#2d547d",
+  "darkColor": "#0c1414",
+  "navigation": {
+    "tabs": [
+      {
+        "tab": "Guide",
+        "groups": [
+          {
+            "group": "Get Started",
+            "pages": [
+              "introduction",
+              "quickstart",
+              "learning-paths",
+              "cheatsheet"
+            ]
+          },
+          {
+            "group": "Core Concepts",
+            "pages": [
+              "core/architecture",
+              "core/methodologies",
+              "core/context-management",
+              "core/settings-reference"
+            ]
+          },
+          {
+            "group": "Agentic Workflows",
+            "pages": [
+              "workflows/agents-and-subagents",
+              "workflows/multi-agent-patterns",
+              "workflows/hooks-and-automation",
+              "workflows/mcp-servers"
+            ]
+          },
+          {
+            "group": "Security",
+            "pages": [
+              "security/security-hardening",
+              "security/threat-database",
+              "security/data-privacy",
+              "security/sandbox-isolation"
+            ]
+          },
+          {
+            "group": "Operations & Teams",
+            "pages": [
+              "ops/devops-sre",
+              "ops/observability",
+              "ops/team-adoption",
+              "ops/ai-traceability"
+            ]
+          },
+          {
+            "group": "Ecosystem",
+            "pages": [
+              "ecosystem/mcp-servers-ecosystem",
+              "ecosystem/third-party-tools",
+              "ecosystem/ai-ecosystem"
+            ]
+          }
+        ]
+      },
+      {
+        "tab": "Templates & Examples",
+        "groups": [
+          {
+            "group": "Templates",
+            "pages": [
+              "examples/overview",
+              "examples/agents",
+              "examples/slash-commands",
+              "examples/hooks",
+              "examples/github-actions"
+            ]
+          },
+          {
+            "group": "MCP Server",
+            "pages": [
+              "mcp-server/overview",
+              "mcp-server/tools-reference"
+            ]
+          },
+          {
+            "group": "Knowledge Quiz",
+            "pages": [
+              "quiz/overview"
+            ]
+          }
+        ]
+      }
+    ]
+  },
+  "keyFeatures": [
+    "24K+ lines across 16 specialized guides covering Claude Code from beginner to power user",
+    "41 Mermaid diagrams visualizing architecture, multi-agent patterns, security threats, and cost optimization",
+    "Security threat intelligence database with 24 CVE-mapped vulnerabilities and 655 malicious skills catalogued",
+    "228 production-ready templates: agents, slash commands, hooks, skills, and GitHub Actions",
+    "271-question knowledge quiz with 4 skill profiles and instant feedback with doc links",
+    "MCP server (npx-ready) with 17 tools and 13 slash commands for querying the guide from any Claude session",
+    "Methodology guides for TDD, SDD, BDD, and GSD with AI-collaboration workflows",
+    "Multi-agent coordination coverage including Agent Teams (experimental), dual-instance, and parallel workflows"
+  ],
+  "publicApiSurface": [
+    "MCP tool: search_guide",
+    "MCP tool: read_section",
+    "MCP tool: get_cheatsheet",
+    "MCP tool: get_digest",
+    "MCP tool: get_example",
+    "MCP tool: list_examples",
+    "MCP tool: search_examples",
+    "MCP tool: get_release",
+    "MCP tool: get_changelog",
+    "MCP tool: compare_versions",
+    "MCP tool: list_topics",
+    "MCP tool: get_threat",
+    "MCP tool: list_threats",
+    "MCP tool: init_official_docs",
+    "MCP tool: refresh_official_docs",
+    "MCP tool: diff_official_docs",
+    "MCP tool: search_official_docs",
+    "Slash command: /ccguide:search",
+    "Slash command: /ccguide:cheatsheet",
+    "Slash command: /ccguide:examples",
+    "Slash command: /security-check",
+    "Slash command: /security-audit",
+    "Slash command: /update-threat-db",
+    "Slash command: /audit-agents-skills"
+  ]
+}

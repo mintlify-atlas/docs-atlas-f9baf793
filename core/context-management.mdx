@@ -1,0 +1,329 @@
+---
+title: "Context Window Management in Claude Code"
+description: "How to manage Claude Code's 200K token context window — thresholds, compaction strategies, CLAUDE.md best practices, and session handoff patterns."
+---
+
+Every Claude Code session operates inside a shared context window of approximately 200K tokens. As that window fills — with file reads, tool outputs, conversation history, and Claude's responses — quality degrades in predictable ways. Understanding these dynamics is not optional knowledge: it determines whether a long session converges toward a correct solution or drifts into confused, convention-ignoring behavior.
+
+Context management is the discipline of keeping the right information in the window at the right time. This page covers the thresholds to watch, the tools available to you, and the best practices for CLAUDE.md that make context work for you rather than against you.
+
+## Why context pressure changes behavior
+
+Transformer models attend to all tokens pairwise. The number of attention relationships grows as n², not n — double the context length and you quadruple the relationships the model must weigh. At 200K tokens, this means billions of pairwise computations, and the model's attention becomes increasingly diffuse.
+
+This is structural, not a bug. It will not be eliminated by a larger context window. The implication is that you cannot solve context pressure by relying on model capacity — you solve it by keeping context lean and loading information just in time.
+
+Research quantifies the effect:
+
+- **LLM performance drops 50–70% on complex tasks** as context grows from 1K to 32K tokens (Context Rot Research, Jul 2025)
+- **11 out of 12 models fall below 50% of their short-context performance** at 32K tokens (NoLiMa benchmark)
+- Claude Code sessions degrade predictably after **15–25 turns** or **80–100K tokens** of accumulation
+
+<Warning>
+At 90%+ context usage, auto-compaction triggers automatically. This summarizes older turns to free space, but the compression loses nuance and breaks references. Repeated auto-compaction cycles cause "context rot" — Claude begins ignoring earlier instructions and constraints because the compressed summary no longer carries them faithfully. **Do not wait for auto-compaction.** Use `/compact` manually at logical breakpoints.
+</Warning>
+
+## Context thresholds and recommended actions
+
+| Usage level | Tokens (approximate) | What to watch for | Recommended action |
+|-------------|---------------------|-------------------|--------------------|
+| **0–50%** | 0–100K | Normal operation | None — continue working |
+| **50–70%** | 100–140K | Responses may become slightly less precise | Monitor; plan to wrap up the current task |
+| **70–85%** | 140–170K | Instruction adherence starts degrading; Claude may miss earlier constraints | Trigger `/compact` at the next logical pause |
+| **85–95%** | 170–190K | Significant quality degradation; Claude loses track of early requirements | Force a session handoff or `/clear` and start fresh |
+| **95%+** | 190K+ | Auto-compaction triggers; severe and unpredictable quality loss | Session is compromised — start fresh with a new session |
+
+**Session degradation limits** from practitioner studies:
+
+| Condition | Threshold | Symptom |
+|-----------|-----------|---------|
+| Conversation turns | 15–25 turns | Loses track of earlier constraints |
+| Token accumulation | 80–100K tokens | Ignores requirements stated early in session |
+| Simultaneous files | More than 5 files | Inconsistent changes, missed files |
+
+**Success rates by task scope:**
+
+| Scope | Observed success rate |
+|-------|-----------------------|
+| 1–3 files modified | ~85% |
+| 4–7 files modified | ~60% |
+| 8+ files modified | ~40% |
+
+## `/compact` vs `/clear` — when to use each
+
+<Tabs>
+  <Tab title="/compact">
+    `/compact` triggers an immediate summarization of older conversation turns. Recent context is preserved in full; older turns are condensed to a summary.
+
+    **Use `/compact` when:**
+    - You have completed a logical unit of work (a feature, a refactor, a debugging session)
+    - Context is above 50% and you have more work to do in the same session
+    - You want to preserve current progress and conversation state but reduce token pressure
+
+    **Best practice:** Use `/compact` proactively at logical breakpoints — do not wait for the usage indicator to hit 70%+ before acting. The earlier you compact, the more information is preserved in the summary.
+
+    ```text
+    # Compact at a natural stopping point
+    /compact
+
+    # Then continue with a context re-injection
+    We just finished the authentication refactor.
+    Current state: JWT implementation complete, tests passing.
+    Next task: update the session management module to use the new JWT service.
+    ```
+
+    After compacting, re-inject the essential context explicitly. Do not assume Claude retained everything from the compressed turns.
+  </Tab>
+  <Tab title="/clear">
+    `/clear` resets the session entirely — all conversation history is discarded and you start with a fresh context window.
+
+    **Use `/clear` when:**
+    - The current task is complete and you are starting an unrelated task
+    - The session has degraded past the point where compaction would help
+    - You need to work on a different part of the codebase with different conventions
+    - Context rot is already evident (Claude ignoring instructions, contradicting earlier decisions)
+
+    **The right ritual after `/clear`:**
+
+    <Steps>
+      <Step title="Write a handoff summary before clearing">
+        Before clearing, ask Claude to summarize what was accomplished, what decisions were made, and what the next task should be.
+
+        ```text
+        Before we clear: summarize what we completed, the key decisions made,
+        and what I should tell a fresh Claude session to continue effectively.
+        ```
+      </Step>
+      <Step title="Clear the session">
+        ```text
+        /clear
+        ```
+      </Step>
+      <Step title="Re-inject context in the new session">
+        Start the new session with the handoff summary and the relevant CLAUDE.md sections.
+
+        ```text
+        Continuing from previous session. Summary:
+        [paste handoff summary here]
+
+        Current task: [next task description]
+        ```
+      </Step>
+    </Steps>
+  </Tab>
+</Tabs>
+
+## Failure-triggered context drift
+
+Context rot from usage pressure is the most discussed issue, but there is a second degradation mode that does not depend on context size: **failure-triggered context drift**.
+
+When a tool call fails and Claude retries, error output accumulates in the context window. Stack traces, retry noise, and error messages dilute the original intent. Subsequent attempts follow the error narrative rather than the task goal — the context window is not full, but the signal-to-noise ratio has degraded.
+
+A `PostToolUse` hook can re-inject the core task instruction after every failure:
+
+```bash
+#!/bin/bash
+# PostToolUse hook: re-inject intent after failures
+if [[ "$CLAUDE_TOOL_EXIT_CODE" != "0" ]]; then
+  echo "REMINDER: The current task is: $ORIGINAL_TASK_SUMMARY."
+  echo "Ignore the above error if non-blocking and continue toward that goal."
+fi
+```
+
+Use checkpoint prompts for the same effect without a hook:
+
+```text
+Before continuing: recap the current task requirements and constraints.
+What are we trying to accomplish? What have we decided so far?
+```
+
+## CLAUDE.md best practices for context efficiency
+
+CLAUDE.md files are loaded at session start and consume context budget before any user content appears. Good CLAUDE.md structure maximizes the signal-to-noise ratio of that always-on budget.
+
+### File size targets
+
+| CLAUDE.md location | Recommended size | Rationale |
+|-------------------|-----------------|-----------|
+| `~/.claude/CLAUDE.md` (global) | Under 200 lines | Overhead for every session in every project |
+| `./CLAUDE.md` (project root) | Under 150 lines of rules | After path-scoped extraction |
+| Path-scoped modules | 30–80 lines each | Loaded only when relevant files are in scope |
+
+**Adherence degrades with file size** (estimated baselines):
+
+```text
+Lines in CLAUDE.md    Adherence (estimated)
+─────────────────     ─────────────────────
+1 – 100               ~95%
+100 – 200             ~88%
+200 – 400             ~75%
+400 – 600             ~60%
+600+                  ~45% and falling
+```
+
+Beyond approximately 150 distinct rules, models begin selectively ignoring some of them. Rule quality beats rule quantity. Twenty specific, actionable rules outperform 200 generic aspirational ones.
+
+### Writing rules at the right altitude
+
+<AccordionGroup>
+  <Accordion title="Too vague — cut these">
+    Rules that pass through the model without changing behavior:
+    - "Write clean code"
+    - "Follow best practices"
+    - "Keep functions small"
+    - "Follow best practices for security"
+
+    The model already has a concept of "clean code" — it defaults to that concept, which may not match your project. Aspirational rules consume context budget without changing output.
+  </Accordion>
+  <Accordion title="Too granular — delegate to tools">
+    Rules that should be enforced by linters and formatters, not probabilistically by an LLM:
+    - "Use 2-space indentation"
+    - "Add a blank line after import blocks"
+    - "Add JSDoc comments to every function"
+
+    Put these in `.eslintrc`, `.editorconfig`, or `prettier.config.js`. They waste context budget and produce unreliable enforcement in CLAUDE.md.
+  </Accordion>
+  <Accordion title="Productive altitude — keep these">
+    Rules that would change Claude's default behavior in ways specific to your project:
+    - "Never expose raw database IDs in API responses; use UUIDs"
+    - "Use the `Result\<T, E\>` pattern for service functions, not try/catch"
+    - "Server Components by default; use `'use client'` only when interactivity requires it"
+    - "API route handlers contain only validation and delegation — no business logic inline"
+
+    The test: "Would Claude, with no project context, reasonably do something different here?" If yes, the rule belongs in CLAUDE.md.
+  </Accordion>
+</AccordionGroup>
+
+### Path-scoping for budget efficiency
+
+Path-scoping is the single most effective technique for reducing always-on context. Instead of loading all rules for all parts of the codebase, only the rules relevant to the files currently in scope are loaded.
+
+**Before path-scoping:**
+```text
+Always-on: root CLAUDE.md with backend + frontend + database rules = 8,000 tokens
+```
+
+**After path-scoping:**
+```text
+Always-on: root CLAUDE.md with shared rules = 2,000 tokens
+Active when in src/api/: api module = +1,500 tokens
+Active when in src/components/: frontend module = +1,200 tokens
+Active when in prisma/: database module = +800 tokens
+```
+
+Result: 40–50% reduction in always-on context with no loss of coverage.
+
+**File structure:**
+
+```text
+project/
+├── CLAUDE.md                       # Shared rules + @imports
+├── src/
+│   ├── api/
+│   │   └── CLAUDE-api.md           # API-specific rules
+│   ├── components/
+│   │   └── CLAUDE-components.md    # React/UI-specific rules
+│   └── lib/
+│       └── CLAUDE-lib.md           # Utility library rules
+├── prisma/
+│   └── CLAUDE-db.md                # Database and migration rules
+└── tests/
+    └── CLAUDE-tests.md             # Testing conventions
+```
+
+**Root CLAUDE.md with path-scoped imports:**
+
+```markdown
+# Project config
+
+## Shared rules
+[...shared rules here...]
+
+## Subsystem modules
+@src/api/CLAUDE-api.md
+@src/components/CLAUDE-components.md
+@src/lib/CLAUDE-lib.md
+@prisma/CLAUDE-db.md
+@tests/CLAUDE-tests.md
+```
+
+### Recommended CLAUDE.md structure
+
+```markdown
+# Project: [Name]
+
+## Stack
+- Language: TypeScript 5.3
+- Framework: Next.js 14 (App Router)
+- Database: PostgreSQL 16 via Prisma
+- Testing: Vitest + React Testing Library
+
+## Architecture
+- Server Components by default; use "use client" only when interactivity requires it
+- API routes in /app/api — no business logic in route handlers
+- Business logic in /lib/services — each service is a plain function module
+
+## Conventions
+- File naming: kebab-case for files, PascalCase for React components
+- Error handling: wrap service calls in Result<T, E> pattern (see lib/result.ts)
+- Never expose raw database IDs in API responses; use UUIDs
+
+## Planning policy
+- ALWAYS plan first: API changes, database migrations, new features
+- OPTIONAL: Bug fixes under 10 lines, test additions
+- NEVER skip: Changes affecting more than 2 modules
+
+## Context indexes (load on demand)
+| File | Contents | When to load |
+|------|----------|--------------|
+| machine-readable/code-map.yaml | Architecture layers, component domains | Before any implementation task |
+```
+
+## Context preservation strategies
+
+| Strategy | When to use | How |
+|----------|-------------|-----|
+| Sub-agents | Exploratory or risky tasks | Use `Task` tool — errors and file reads don't pollute main context |
+| Manual compact | Proactive cleanup | `/compact` at logical breakpoints, before 70% |
+| Clear session | Fresh start needed | `/clear` with a handoff summary |
+| Specific file reads | Know what you need | Read exact files rather than directories |
+| CLAUDE.md | Persistent conventions | Store conventions in config, not in conversation |
+| Path-scoping | Large codebases | Split CLAUDE.md into path-scoped modules |
+| Context chaining | Multi-day tasks | Pass curated summaries (200–500 tokens) between sessions, not raw transcripts |
+
+<Tip>
+Sub-agents (the `Task` tool) are underused as a context management tool. Delegating exploratory work to a sub-agent keeps all the file reads and search results out of your main context window. Only the summary returns — typically 200–500 tokens instead of 20,000 tokens of file contents.
+</Tip>
+
+## Quarterly CLAUDE.md audits
+
+Rules accumulate and are rarely removed. Without periodic audits, CLAUDE.md grows into a rule graveyard: outdated entries, contradictory rules, and references to libraries you stopped using six months ago. Each unnecessary rule displaces a useful one and increases the chance that important rules are ignored.
+
+**Audit prompt** — run this as a Claude session against your current CLAUDE.md:
+
+```text
+Review every rule in CLAUDE.md for:
+1. Relevance: Does this still apply to the current stack and patterns?
+2. Specificity: Is this actionable, or too vague to enforce?
+3. Conflicts: Does this contradict another rule?
+4. Coverage: Is this already covered by a more general rule?
+
+For each rule, classify as: KEEP | UPDATE | ARCHIVE | DELETE
+```
+
+**Signs that an audit is overdue:**
+- Claude follows 80% of conventions consistently but ignores specific rules
+- Claude applies a rule in some files but not others
+- The first responses in a session are noticeably slower (large context processing)
+- Claude defaults to generic best practices instead of project-specific patterns
+
+Run a context audit every quarter or after major project milestones.
+
+<CardGroup cols={2}>
+  <Card title="Architecture internals" icon="cpu" href="/core/architecture">
+    The master loop, tool arsenal, and memory types that determine how context is used.
+  </Card>
+  <Card title="Settings reference" icon="sliders" href="/core/settings-reference">
+    Environment variables for controlling compaction thresholds and context window behavior.
+  </Card>
+</CardGroup>

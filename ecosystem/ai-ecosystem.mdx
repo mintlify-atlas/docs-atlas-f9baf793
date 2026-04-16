@@ -1,0 +1,132 @@
+---
+title: "Integrating Claude Code with the AI Ecosystem"
+description: "When to use Claude Code versus complementary AI tools, and how to chain them for research, prototyping, and full-stack development workflows."
+---
+
+Claude Code excels at contextual reasoning across codebases, multi-file implementation, and agentic task completion — but it's not the best tool for every job. This guide covers which complementary AI tools pair well with Claude Code, when to use each, and how to chain them into efficient workflows.
+
+## The complementarity matrix
+
+Claude Code is built for implementation, not research or prototyping. Use these tools for the gaps:
+
+| Task | Claude Code | Better alternative |
+|------|-------------|--------------------|
+| Code implementation | Best | — |
+| Deep research with citations | Limited | Perplexity Pro |
+| Image → Code conversion | Limited | Gemini 2.5+ |
+| Slide / PPTX generation | None | Kimi.com |
+| Audio overview / synthesis | None | NotebookLM |
+| Browser prototyping with live preview | None | v0.dev, Bolt, Lovable |
+| IDE inline autocomplete | None | GitHub Copilot, Cursor |
+
+<Info>
+The goal is not to find a "better" tool overall — it's to chain the right tool for each step. Claude Code handles implementation; complementary tools handle research, prototyping, and synthesis.
+</Info>
+
+## Research and sourcing
+
+**Perplexity AI** is the strongest complement for research. Use it to gather verified, sourced information before handing off specs to Claude Code for implementation.
+
+Workflow:
+1. Use Perplexity to research requirements, API options, or best practices (with 100+ sources)
+2. Ask Perplexity to output a structured spec or requirements document
+3. Paste the spec into Claude Code and implement
+
+## Visual understanding
+
+**Google Gemini 2.5+** handles image-to-code tasks more reliably than Claude Code. For UI screenshots, wireframes, or diagrams, use Gemini to extract structure and then implement in Claude Code.
+
+## IDE tools
+
+Claude Code operates at the codebase level. For inline autocomplete and editor suggestions, pair it with:
+
+<CardGroup cols={2}>
+  <Card title="GitHub Copilot" icon="github" href="https://github.com/features/copilot">
+    Inline suggestions inside VS Code, JetBrains, and more.
+  </Card>
+  <Card title="Cursor" icon="code" href="https://www.cursor.com">
+    AI-native IDE with chat, multi-file edits, and agent mode.
+  </Card>
+  <Card title="Windsurf" icon="wind" href="https://www.codeium.com/windsurf">
+    Codeium's AI IDE with flow-based agentic editing.
+  </Card>
+  <Card title="Cline" icon="terminal" href="https://github.com/cline/cline">
+    Open-source VS Code extension for agentic coding.
+  </Card>
+</CardGroup>
+
+<Note>
+Claude Code and IDE tools are complementary, not competitive. Use Claude Code for larger agentic tasks and refactors; use IDE autocomplete for flow-state editing.
+</Note>
+
+## UI prototyping
+
+For rapid UI prototyping with live preview, use these before involving Claude Code:
+
+- **v0.dev** — Generate React components from prompts, iterate visually
+- **Bolt** — Full-stack prototyping with live preview
+- **Lovable** — Product-level UI generation
+
+Once the UI is settled, bring it into Claude Code for integration, testing, and production hardening.
+
+## Workflow orchestration
+
+For complex multi-step workflows that span tools, use:
+
+- **n8n** — Open-source workflow automation with Claude integration
+- **Make (formerly Integromat)** — No-code workflow builder
+- **GitHub Actions** — CI/CD integration (see [GitHub Actions templates](/examples/github-actions))
+
+## Cost and subscription strategy
+
+<Tip>
+The `cc-copilot-bridge` tool routes Claude Code through GitHub Copilot Pro+ for flat-rate access at ~$10/month instead of per-token billing. This can reduce costs by 90%+ on heavy usage.
+
+```bash
+git clone https://github.com/FlorianBruniaux/cc-copilot-bridge.git
+cd cc-copilot-bridge && ./install.sh
+```
+
+Use `ccc` for Copilot mode, `ccd` for direct Anthropic mode, `cco` for local Ollama mode.
+</Tip>
+
+## Complementary resources in the Claude Code ecosystem
+
+| Project | Stars | Best for |
+|---------|-------|----------|
+| [everything-claude-code](https://github.com/affaan-m/everything-claude-code) | 45k+ | Quick setup with battle-tested production configs |
+| [claude-code-templates](https://github.com/davila7/claude-code-templates) | 17k+ | CLI template installation |
+| [anthropics/skills](https://github.com/anthropics/skills) | 60k+ | Official Anthropic skill templates |
+| [awesome-claude-code](https://github.com/hesreallyhim/awesome-claude-code) | — | Curated resource discovery |
+| [awesome-claude-skills](https://github.com/BehiSecc/awesome-claude-skills) | — | 62 skills across 12 categories |
+
+<Info>
+This guide is educational-depth focused. Use it to understand trade-offs and design custom workflows. Use `everything-claude-code` for quick copy-paste production configs. Both are complementary.
+</Info>
+
+## Claude Cowork for non-developers
+
+Non-technical users (knowledge workers, managers, ops teams) can use **Claude Cowork** — the same agentic capabilities as Claude Code but through a visual interface with no coding required.
+
+→ [Claude Cowork Guide](https://github.com/FlorianBruniaux/claude-cowork-guide) — file organization, document generation, automated workflows.
+
+**Status**: Research preview (Pro $20/mo or Max $100–200/mo, macOS only, VPN incompatible).
+
+## AI coding agents comparison
+
+The [AI Coding Agents Matrix](https://coding-agents-matrix.dev) compares 23+ alternatives to Claude Code across dimensions like context window, tool use, IDE integration, and pricing.
+
+<CardGroup cols={2}>
+  <Card title="MCP Servers Ecosystem" icon="plug" href="/ecosystem/mcp-servers-ecosystem">
+    Official and community MCP servers for extending Claude Code.
+  </Card>
+  <Card title="Third-Party Tools" icon="wrench" href="/ecosystem/third-party-tools">
+    Community tools like RTK, ccboard, and ccusage.
+  </Card>
+  <Card title="Security Hardening" icon="shield" href="/security/security-hardening">
+    Vet MCP servers and complementary tools before trusting them.
+  </Card>
+  <Card title="Templates Library" icon="copy" href="/examples/overview">
+    228 production-ready templates for agents, hooks, and commands.
+  </Card>
+</CardGroup>

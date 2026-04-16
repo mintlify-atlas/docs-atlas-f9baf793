@@ -1,0 +1,373 @@
+---
+title: "TDD, SDD, BDD, and GSD with Claude Code"
+description: "A practical reference for 15 AI-assisted development methodologies — when to use TDD, SDD, BDD, GSD, and how each fits the Claude Code workflow."
+---
+
+Methodology matters more with AI than without it. A human developer who follows a poor process produces slow, buggy code. Claude Code following a poor process produces the same — only faster. The acceleration cuts both ways: good structure amplifies quality, bad structure amplifies mistakes.
+
+> "AI accelerates bad code as much as good code."
+
+This page covers the methodologies that have emerged as reliable patterns for Claude Code in production: when to use each, the workflow steps, and real example prompts from practitioners. For hands-on workflow guides, follow the links in each section.
+
+## How methodologies map to Claude Code
+
+Methodologies sit on two axes: **spec-first vs. code-first** (how much you define before writing code) and **lean vs. governed** (how much process overhead is appropriate).
+
+```text
+                    SPEC / PLANNING FIRST
+                             ▲
+  [Doc-Driven] [SDD]         │    [BDD] [ATDD] [Req-Driven]
+  [GSD] [Plan-First]         │  [CDD] [ADR-Driven] [DDD] [BMAD]
+                             │
+  LEAN ─────────────────────────────────────────────► ENTERPRISE
+                             │
+  [Context Eng.] [TDD]       │      [Multi-Agent]
+  [Prompt Eng.] [Iterative]  │      [Eval-Driven] [JiTTesting]
+  [Ralph Loop]               │
+                      CODE / EMERGENT
+```
+
+**Bottom-left** is the natural terrain for solo Claude Code users: TDD, iterative refinement, and the Ralph Loop. **Top-left** is where most teams should start moving: SDD and plan-first workflows reduce rework. **Top-right** is for complex enterprise projects with stable requirements and compliance needs.
+
+<Note>
+Most Claude Code users operate bottom-left (code-first, lean) and would benefit from moving up toward spec-first patterns. The cognitive cost of planning is real, but the rework cost of not planning is higher.
+</Note>
+
+## The four core methodologies
+
+<Tabs>
+  <Tab title="TDD">
+    **Test-Driven Development** is the foundational implementation methodology for Claude Code. The Red-Green-Refactor cycle gives Claude a verifiable target — a test to make pass — rather than an open-ended instruction to "write correct code."
+
+    **When to use:**
+    - Any feature with clear, testable acceptance criteria
+    - Bug fixes (write a failing test that reproduces the bug first)
+    - Refactors where you need confidence that behavior is preserved
+    - API design, where tests serve as the first consumer
+
+    **The workflow:**
+
+    <Steps>
+      <Step title="Red — write failing tests">
+        Before writing any implementation code, write tests that describe the expected behavior. Be explicit with Claude: "Write FAILING tests that don't exist yet. Do not write any implementation code."
+
+        ```text
+        Write failing tests for a `calculateTax(amount, jurisdiction)` function.
+        It should handle US federal tax, CA state tax, and throw for unknown jurisdictions.
+        Do not implement the function yet.
+        ```
+      </Step>
+      <Step title="Green — minimal implementation">
+        Implement the minimum code needed to make the tests pass. No extra features, no premature abstraction.
+
+        ```text
+        Now implement `calculateTax` so all tests pass. Keep the implementation
+        minimal — exactly what the tests require, nothing more.
+        ```
+      </Step>
+      <Step title="Refactor — clean up">
+        With tests green, improve the code structure without changing behavior. Tests catch any regressions.
+
+        ```text
+        The tests pass. Now refactor the implementation for clarity and
+        maintainability. Run tests after each change to verify they stay green.
+        ```
+      </Step>
+      <Step title="Iterate until done">
+        Tell Claude to keep going until all tests pass. Multiple iterations are normal and expected.
+
+        ```text
+        Keep iterating until all tests pass. Do not stop until the full suite is green.
+        ```
+      </Step>
+    </Steps>
+
+    **Verification loops** extend TDD across all output types:
+
+    | Domain | Verification tool | What Claude sees |
+    |--------|-------------------|-----------------|
+    | Backend | Unit/integration tests | Pass/fail, error messages |
+    | Frontend | Browser preview (live reload) | Visual rendering, interactions |
+    | Types | TypeScript compiler | Type errors, incompatibilities |
+    | Style | ESLint, Prettier | Violations, formatting issues |
+    | Security | Semgrep | Vulnerability patterns |
+
+    > *"An agent that can 'see' what it has done produces better results."* — Boris Cherny, creator of Claude Code
+
+    **Key insight**: TDD works with Claude because tests give it a concrete, machine-verifiable definition of done. Without a verification mechanism, Claude guesses at correctness and cannot converge toward the right solution.
+  </Tab>
+  <Tab title="SDD">
+    **Spec-Driven Development** — specifications before code. One well-structured spec produces a cleaner implementation than eight unstructured iterations. CLAUDE.md is effectively your spec file.
+
+    **When to use:**
+    - APIs and contracts with external consumers
+    - Features involving multiple files or modules
+    - Any task where scope ambiguity would be expensive to discover mid-implementation
+    - Greenfield features on existing codebases
+
+    **The workflow:**
+
+    <Steps>
+      <Step title="Write the spec">
+        Define the behavior before any code exists. A good spec covers commands, testing strategy, project structure, code style (one example beats three paragraphs), git workflow, and permission boundaries.
+
+        ```markdown
+        # Feature spec: User authentication
+
+        ## Behavior
+        - POST /auth/login accepts { email, password }
+        - Returns { token, expiresAt } on success
+        - Returns { error: "invalid_credentials" } on failure
+        - Token expires after 24 hours
+
+        ## Constraints
+        - Never log passwords or tokens
+        - Use bcrypt for password hashing (rounds: 12)
+        - JWT secret from environment, never hardcoded
+
+        ## Tests
+        - Unit tests for password hashing logic
+        - Integration tests for login endpoint (happy path + all error cases)
+        - Coverage target: 90%
+        ```
+      </Step>
+      <Step title="Review before coding">
+        Share the spec with Claude and ask it to identify gaps and assumptions before writing any code.
+
+        ```text
+        Review this spec. What assumptions are you making? What edge cases
+        are not covered? What would you need to know to implement this confidently?
+        ```
+      </Step>
+      <Step title="Implement against the spec">
+        With a validated spec, implementation becomes mechanical translation.
+
+        ```text
+        Implement the authentication feature per this spec. Treat it as a contract —
+        do not add behavior not specified and do not omit specified behavior.
+        ```
+      </Step>
+      <Step title="Verify against the spec">
+        After implementation, use the spec as a checklist. Every specified behavior should have a corresponding test.
+
+        ```text
+        Check the implementation against the spec. List any specified behaviors
+        that are not covered by tests.
+        ```
+      </Step>
+    </Steps>
+
+    **SDD tooling** has matured significantly:
+
+    | Tool | Use case | Claude integration |
+    |------|----------|-------------------|
+    | **Spec Kit** | Greenfield projects with governance | `/speckit.constitution`, `/speckit.specify`, `/speckit.plan` |
+    | **OpenSpec** | Brownfield — tracking changes to existing specs | `/openspec:proposal`, `/openspec:apply` |
+    | **Specmatic** | API contract testing (OpenAPI) | MCP agent available |
+
+    **The curse of instructions**: Research shows more instructions lead to worse adherence to each one. Feed only the relevant spec sections per task, not the entire document.
+
+    <Tip>
+    Write specs at the right altitude. "Write clean code" is too vague — Claude already has a concept of clean code that may not match yours. "Use the `Result\<T, E\>` pattern for service functions, not try/catch" is specific enough to change behavior.
+    </Tip>
+  </Tab>
+  <Tab title="BDD">
+    **Behavior-Driven Development** is a collaboration process, not just a testing framework. Given-When-Then scenarios create a shared language between developers, testers, and business stakeholders — and give Claude unambiguous success conditions for each feature.
+
+    **When to use:**
+    - Features involving multiple stakeholders with different mental models
+    - Regulated or compliance-sensitive features requiring explicit acceptance criteria
+    - Any work where "done" needs to be agreed upon before coding starts
+    - Microservices with complex interaction patterns
+
+    **The workflow:**
+
+    <Steps>
+      <Step title="Discovery — involve the right people">
+        BDD starts before any prompt. "Three Amigos" — a business stakeholder, a developer, and a tester — define what the feature must do through concrete examples. This conversation surfaces edge cases before they become bugs.
+      </Step>
+      <Step title="Formulation — write Given-When-Then scenarios">
+        Translate the examples into Gherkin scenarios. These become the contract between intent and implementation.
+
+        ```gherkin
+        Feature: Order Management
+          Scenario: Cannot purchase out-of-stock product
+            Given a product "Widget Pro" with 0 units in stock
+            When a customer attempts to add it to their cart
+            Then the system rejects the action with "Out of stock"
+            And the customer's cart remains unchanged
+
+          Scenario: Purchase reduces stock count
+            Given a product "Widget Pro" with 5 units in stock
+            When a customer completes a purchase for 2 units
+            Then the stock count is updated to 3
+        ```
+      </Step>
+      <Step title="Pass Gherkin to Claude before implementing">
+        The scenario file is the spec. Give Claude the scenarios and instruct it to write failing tests first.
+
+        ```text
+        Here are the Gherkin scenarios for the order management feature.
+        Write failing tests that correspond to each scenario.
+        Do not implement the feature yet — just the tests.
+        ```
+      </Step>
+      <Step title="Implement until scenarios pass">
+        Claude implements the feature using the tests as the guide. Done is defined by scenario completion, not by Claude's judgment.
+
+        ```text
+        Implement the order management feature so all scenario tests pass.
+        Keep going until the full suite is green.
+        ```
+      </Step>
+    </Steps>
+
+    **ATDD (Acceptance Test-Driven Development)** is closely related: acceptance criteria are defined collaboratively before coding, then used as the direct input for test generation. This maps cleanly to agentic development because the agent cannot misinterpret scope when done is defined before the first line of code is written.
+
+    **JiTTesting** (Just-in-Time Testing) extends BDD thinking to agent-generated PRs: at PR submission, an LLM infers the diff's intent, generates tests that would catch regressions, runs them, and discards them after merge. Meta deployed this at 100M+ lines of code with a 4x improvement in catching regressions. You can approximate it today:
+
+    ```text
+    Before I merge this PR, generate tests that would catch regressions
+    introduced specifically by this diff. I'll run them locally and discard
+    them after the PR closes.
+    ```
+
+    <Note>
+    BDD requires more upfront coordination than TDD. The investment pays off most on features with multiple stakeholders or explicit compliance requirements. For solo work or rapid prototyping, TDD with clear prompts achieves similar benefits with less ceremony.
+    </Note>
+  </Tab>
+  <Tab title="GSD">
+    **GSD (Get Shit Done)** is a meta-prompting methodology designed for solo developers and Claude Code CLI users. It addresses context rot through a systematic 6-phase workflow with fresh 200K-token contexts per task.
+
+    **When to use:**
+    - Long autonomous sessions that span multiple tasks
+    - Solo development where ceremony overhead needs to be minimal
+    - Situations where context rot has been causing quality degradation
+    - Overnight runs or unattended agent sessions
+
+    **The six phases:**
+
+    <Steps>
+      <Step title="Initialize">
+        Set up a fresh context with exactly the information needed for this task. Load the relevant CLAUDE.md sections, specify the task scope, and establish explicit success criteria.
+
+        ```text
+        New session. Task: refactor the authentication module to use JWT.
+        Context: @src/auth/CLAUDE-auth.md @src/auth/current-state.md
+        Success criteria: all existing tests pass, new JWT tests added, no secrets in code.
+        ```
+      </Step>
+      <Step title="Discuss">
+        Before acting, discuss the approach. This surfaces assumptions and catches architectural problems before they become code.
+
+        ```text
+        Before you start coding: what's your proposed approach?
+        What are the key risks? What would you want to verify first?
+        ```
+      </Step>
+      <Step title="Plan">
+        Generate an explicit, ordered plan. This becomes the shared contract for the execution phase.
+
+        ```text
+        Create a numbered task list for this refactor.
+        Mark dependencies between tasks. Estimate which tasks are risky.
+        ```
+      </Step>
+      <Step title="Execute">
+        Work through the plan task by task. Use TodoWrite to track progress. Keep execution focused on the plan — resist scope creep.
+
+        ```text
+        Execute task 1 from the plan. When done, mark it complete
+        and confirm before moving to task 2.
+        ```
+      </Step>
+      <Step title="Verify">
+        After each significant chunk, verify against the success criteria defined in the Initialize phase.
+
+        ```text
+        Run the full test suite. Check against the success criteria from the start.
+        What's done? What's remaining?
+        ```
+      </Step>
+      <Step title="Complete">
+        Explicitly close the task. Capture what was done, what was skipped, and any new information that should go into CLAUDE.md.
+
+        ```text
+        Task complete. Summarize: what changed, what was left out of scope,
+        and what should I add to CLAUDE.md based on what we learned.
+        ```
+      </Step>
+    </Steps>
+
+    **The Ralph Loop** is a related pattern for fully autonomous sessions. It solves context rot by spawning fresh agent instances per task: state persists in git and progress files, not chat history. Each task starts with a clean 200K context window, processes one scoped unit of work, commits the result, and exits. Ideal for migrations, refactors, and overnight runs.
+
+    <Tip>
+    GSD's core insight is that context rot is a workflow problem, not a model problem. Fresh contexts per task, explicit phase transitions, and written success criteria prevent the gradual drift that degrades long sessions.
+    </Tip>
+  </Tab>
+</Tabs>
+
+## The plan-first discipline
+
+Plan-first is not a methodology — it is the discipline underlying all of them. Boris Cherny, the creator of Claude Code, describes it directly:
+
+> "I run many sessions, start in plan mode, then switch into execution once the plan looks right. The signature upgrade is verification — giving Claude a way to test and confirm its own output."
+
+The mental model: planning is not optional overhead. It is the difference between one clean iteration and eight messy ones.
+
+**When to always plan first:**
+
+| Task type | Plan first? | Why |
+|-----------|-------------|-----|
+| Modifying more than 3 files | Yes | Cross-file dependencies need architecture |
+| More than 50 lines changing | Yes | Enough complexity for mistakes to compound |
+| Architectural changes | Yes | Impact analysis before action |
+| Unfamiliar codebase | Yes | Exploration before execution |
+| Single-line change | No | Planning overhead exceeds task time |
+| Obvious typo fix | No | Just do it |
+
+**Plan mode in Claude Code:**
+
+Activate plan mode with `Shift+Tab` (double-tap). Claude reads files and explores architecture but cannot make edits. This forces thinking before action. When the plan looks right, toggle back to normal mode with `Shift+Tab` to execute.
+
+Document your team's planning policy in CLAUDE.md:
+
+```markdown
+## Planning policy
+- ALWAYS plan first: API changes, database migrations, new features
+- OPTIONAL: Bug fixes under 10 lines, test additions
+- NEVER skip: Changes affecting more than 2 modules
+```
+
+## Methodology combinations by situation
+
+| Situation | Recommended stack | Notes |
+|-----------|-------------------|-------|
+| Solo MVP | SDD + TDD | Minimal overhead, quality focus |
+| Team of 5–10, greenfield | Spec Kit + TDD + BDD | Governance + quality + collaboration |
+| Microservices | CDD + Specmatic | Contract-first, parallel development |
+| Existing SaaS with 100+ features | OpenSpec + BDD | Change tracking, no spec drift |
+| High complexity or compliance | BMAD + Spec Kit + Specmatic | Full governance and contracts |
+| LLM-native product | Eval-Driven + Multi-Agent | Self-improving systems |
+
+## Quick reference
+
+| Methodology | Primary focus | Best context | Learning curve |
+|-------------|---------------|--------------|----------------|
+| TDD | Quality | Any | Low |
+| SDD | Contracts | Any | Medium |
+| BDD | Collaboration | Multi-stakeholder | Medium |
+| GSD | Context management | Solo, CLI | Low |
+| BMAD | Governance | High complexity | High |
+| Context Eng. | AI sessions | Any | Low |
+| Eval-Driven | AI outputs | AI products | Medium |
+| Multi-Agent | Complexity | Any | Medium |
+
+<CardGroup cols={2}>
+  <Card title="Context management" icon="layers" href="/core/context-management">
+    How to manage context windows, CLAUDE.md structure, and session handoffs.
+  </Card>
+  <Card title="Architecture internals" icon="cpu" href="/core/architecture">
+    The master loop, tool arsenal, and permission model that underpin all methodologies.
+  </Card>
+</CardGroup>

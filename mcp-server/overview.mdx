@@ -1,0 +1,212 @@
+---
+title: "Guide MCP Server: Query Claude Code Docs In-Session"
+description: "Install the claude-code-ultimate-guide MCP server to search, read, and explore 20,000+ lines of documentation directly from any Claude Code session."
+---
+
+The Claude Code Ultimate Guide MCP server brings the entire guide into your Claude Code sessions — no cloning, no tab-switching. Add it once to `~/.claude.json` and you can search 882 indexed entries, fetch production templates, track official Claude Code releases, look up CVEs, and get a personalized onboarding path, all without leaving your terminal. The guide's structured index (~130 KB compressed) is bundled in the package; markdown content is fetched from GitHub on demand and cached locally for 24 hours.
+
+## Installation
+
+### Quick start (recommended)
+
+Add the following to `~/.claude.json` (user-level, available in all projects):
+
+```json
+{
+  "mcpServers": {
+    "claude-code-guide": {
+      "type": "stdio",
+      "command": "npx",
+      "args": ["-y", "claude-code-ultimate-guide-mcp"]
+    }
+  }
+}
+```
+
+<Note>
+  `~/.claude.json` applies the MCP server globally across every project. To scope it to a single project instead, add the same config to `.claude/settings.json` at your repo root.
+</Note>
+
+### Global install (alternative)
+
+```bash
+npm install -g claude-code-ultimate-guide-mcp
+```
+
+Then use the binary name as the command:
+
+```json
+{
+  "mcpServers": {
+    "claude-code-guide": {
+      "type": "stdio",
+      "command": "claude-code-ultimate-guide-mcp"
+    }
+  }
+}
+```
+
+## Onboarding one-liner
+
+After the MCP server is configured, run this in any Claude Code session for a personalized guided tour:
+
+```bash
+claude "Use the claude-code-guide MCP server. Activate the claude-code-expert prompt, then run a personalized onboarding: ask me 3 questions about my goal, experience level, and preferred tone — then build a custom learning path using search_guide and read_section to navigate the guide with live source links."
+```
+
+This replaces the static URL-fetch approach with live search across 900+ indexed entries — always up to date, with GitHub and guide site links on every result.
+
+## All 17 tools
+
+The server exposes 17 tools organized across five categories. For complete parameter documentation and usage examples, see the [Tools Reference](/mcp-server/tools-reference).
+
+### Guide Search & Reading
+
+<CardGroup cols={2}>
+  <Card title="search_guide" icon="magnifying-glass">
+    Search by keyword or question across 882 indexed entries. Returns ranked results with GitHub links. Use this first for any Claude Code question.
+  </Card>
+  <Card title="read_section" icon="book-open">
+    Read a file section with pagination (500 lines max per call). Returns GitHub and guide site links for every result.
+  </Card>
+  <Card title="get_cheatsheet" icon="sheet-plastic">
+    Fetch the full cheatsheet or filter to a specific section such as `"hooks"`, `"agents"`, or `"mcp"`.
+  </Card>
+  <Card title="get_digest" icon="newspaper">
+    Combined digest of guide changes and Claude Code CLI releases for a given period: `day`, `week`, or `month`.
+  </Card>
+  <Card title="list_topics" icon="list">
+    Browse all 25 topic categories in the guide with entry counts.
+  </Card>
+</CardGroup>
+
+### Examples & Templates
+
+<CardGroup cols={2}>
+  <Card title="get_example" icon="code">
+    Fetch a production-ready template by name (agents, hooks, commands, skills). Supports partial name matching.
+  </Card>
+  <Card title="list_examples" icon="folder-open">
+    List all templates by category with GitHub links. Categories: `agents`, `commands`, `hooks`, `skills`, `scripts`.
+  </Card>
+  <Card title="search_examples" icon="magnifying-glass-plus">
+    Semantic search across all templates by intent — e.g. `"hook lint"` or `"agent code review"`.
+  </Card>
+</CardGroup>
+
+### Releases & Changelog
+
+<CardGroup cols={2}>
+  <Card title="get_release" icon="tag">
+    Claude Code CLI release details. Pass a version (e.g. `"2.1.59"`) or omit for the latest plus recent N releases.
+  </Card>
+  <Card title="get_changelog" icon="clock-rotate-left">
+    Last N entries from the guide CHANGELOG (default 5, max 20).
+  </Card>
+  <Card title="compare_versions" icon="code-compare">
+    Diff between two Claude Code versions — aggregated highlights and breaking changes for all releases in range.
+  </Card>
+</CardGroup>
+
+### Security & Threats
+
+<CardGroup cols={2}>
+  <Card title="get_threat" icon="shield-halved">
+    Look up a CVE (e.g. `"CVE-2025-53109"`) or attack technique (e.g. `"T001"`) from the threat database.
+  </Card>
+  <Card title="list_threats" icon="triangle-exclamation">
+    Browse the threat database. Without a category: global summary with counts. With a category: full section list. Categories: `cves`, `authors`, `skills`, `techniques`, `mitigations`, `sources`.
+  </Card>
+</CardGroup>
+
+### Official Docs Tracker (v1.1.0)
+
+These four tools track changes to the official Anthropic Claude Code documentation (`llms-full.txt`) over time. Run `init_official_docs` first to establish a local baseline.
+
+<CardGroup cols={2}>
+  <Card title="init_official_docs" icon="download">
+    Fetch the official Anthropic Claude Code docs and store a local snapshot as the diff baseline. Safe to re-run. Takes ~5 seconds (fetches ~1.2 MB from Anthropic).
+  </Card>
+  <Card title="refresh_official_docs" icon="rotate">
+    Re-fetch the official docs and update the `current` snapshot without touching the baseline. Run before diffing to get the latest state.
+  </Card>
+  <Card title="diff_official_docs" icon="file-lines">
+    Compare the baseline and current snapshots. Shows added, removed, and modified pages. No network call — reads local files only.
+  </Card>
+  <Card title="search_official_docs" icon="magnifying-glass">
+    Search the official Anthropic Claude Code documentation by keyword or topic using the local current snapshot. No network call.
+  </Card>
+</CardGroup>
+
+## Slash commands
+
+Install the companion slash commands for one-keystroke access. Copy them from the guide repo to your global commands directory:
+
+```bash
+# From the guide repo root
+cp -r .claude/commands/ccguide ~/.claude/commands/ccguide
+```
+
+Once installed, all 13 commands are available in any Claude Code session:
+
+| Command | Example | What it does |
+|---------|---------|--------------|
+| `/ccguide:search <query>` | `/ccguide:search hooks` | Search and auto-read top results |
+| `/ccguide:cheatsheet [section]` | `/ccguide:cheatsheet hooks` | Full cheatsheet or filtered section |
+| `/ccguide:digest <period>` | `/ccguide:digest week` | Guide and CC releases digest |
+| `/ccguide:example <name>` | `/ccguide:example code-reviewer` | Fetch a template |
+| `/ccguide:examples [category]` | `/ccguide:examples agents` | List templates by category |
+| `/ccguide:release [version]` | `/ccguide:release 2.1.59` | CC CLI release details |
+| `/ccguide:changelog [count]` | `/ccguide:changelog 10` | Recent guide CHANGELOG entries |
+| `/ccguide:topics` | `/ccguide:topics` | Browse all 25 topic categories |
+
+## Haiku agent
+
+A `claude-code-guide` agent is included in `.claude/agents/claude-code-guide.md`. It runs on Haiku (fast and cost-efficient) and automatically searches the guide before answering Claude Code questions.
+
+Copy it to your global agents directory to use it in any project:
+
+```bash
+cp .claude/agents/claude-code-guide.md ~/.claude/agents/claude-code-guide.md
+```
+
+Then invoke it with:
+
+```
+use claude-code-guide agent to answer: how do I configure hooks?
+```
+
+## MCP resources
+
+The server also exposes three resources you can read directly in Claude Code:
+
+| URI | Description |
+|-----|-------------|
+| `claude-code-guide://reference` | Full structured index (94 KB YAML, ~900 entries) — use as fallback when search isn't enough |
+| `claude-code-guide://releases` | Claude Code official releases history (YAML) |
+| `claude-code-guide://llms` | Guide identity and navigation file (llms.txt) |
+
+## Dev mode (local repo)
+
+If you have cloned the guide repo, set `GUIDE_ROOT` to read files locally instead of fetching from GitHub:
+
+```json
+{
+  "mcpServers": {
+    "claude-code-guide": {
+      "type": "stdio",
+      "command": "node",
+      "args": ["/path/to/claude-code-ultimate-guide/mcp-server/dist/index.js"],
+      "env": {
+        "GUIDE_ROOT": "/path/to/claude-code-ultimate-guide"
+      }
+    }
+  }
+}
+```
+
+With `GUIDE_ROOT` set, YAML indexes are loaded from the local repo and file content is read directly from disk — no GitHub fetches, no cache.
+
+<Tip>
+  For detailed parameter documentation, return types, and example calls for all 17 tools, see the [Tools Reference](/mcp-server/tools-reference).
+</Tip>

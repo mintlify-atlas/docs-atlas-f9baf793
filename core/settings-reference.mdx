@@ -1,0 +1,586 @@
+---
+title: "Claude Code Settings and Configuration Reference"
+description: "Complete reference for Claude Code settings.json, environment variables, permission rules, sandbox configuration, and the 5-layer configuration hierarchy."
+---
+
+Claude Code behavior is controlled through a layered configuration system. Settings accumulate from the most general level (IT-managed policies) down to the most specific (local personal overrides), with more specific layers winning when rules conflict. Understanding where to put a setting — and why — determines whether your configuration is maintainable, shareable, and secure.
+
+This reference covers all confirmed settings as of Claude Code v2.1.81, organized by category. For the underlying architecture that these settings control, see [How Claude Code Works Internally](/core/architecture).
+
+## Configuration layers
+
+Claude Code uses five settings scopes, applied from highest to lowest priority:
+
+| Priority | Scope | Location | Shared? | Purpose |
+|----------|-------|----------|---------|---------|
+| 1 | **Managed** | Server, MDM profile, registry, or system `managed-settings.json` | Yes (IT-deployed) | Organization-wide policies; cannot be overridden |
+| 2 | **Command line** | `--` flags at startup | No | Temporary session overrides |
+| 3 | **Local** | `.claude/settings.local.json` | No (gitignored) | Personal project-specific settings |
+| 4 | **Project** | `.claude/settings.json` | Yes (committed) | Team-shared settings |
+| 5 | **User** | `~/.claude/settings.json` | No | Global personal defaults |
+
+**Array merging:** Settings like `permissions.allow`, `sandbox.filesystem.allowWrite`, and `allowedHttpHookUrls` are concatenated and deduplicated across scopes — not replaced. **Deny precedence:** `permissions.deny` rules always take effect regardless of allow or ask rules at any scope.
+
+**Managed settings delivery methods:**
+- Server-managed via the Claude.ai admin console
+- macOS MDM: `com.anthropic.claudecode` plist
+- Windows registry: `HKLM\SOFTWARE\Policies\ClaudeCode`
+- File: `managed-settings.json` at `/Library/Application Support/ClaudeCode/` (macOS), `/etc/claude-code/` (Linux/WSL), `C:\Program Files\ClaudeCode\` (Windows)
+
+<Note>
+`~/.claude.json` stores OAuth session data, MCP server configs, per-project trust state, and preferences like `editorMode`. Do not put `~/.claude.json` keys into `settings.json` — it will trigger schema validation errors.
+</Note>
+
+## Settings categories
+
+<AccordionGroup>
+  <Accordion title="Core configuration">
+    #### `$schema`
+    Add `"https://json.schemastore.org/claude-code-settings.json"` to enable inline validation in VS Code, Cursor, and other editors.
+
+    ```json
+    {
+      "$schema": "https://json.schemastore.org/claude-code-settings.json"
+    }
+    ```
+
+    #### `model`
+    Override the default model for all sessions. Accepts aliases or full model IDs.
+
+    ```json
+    { "model": "opus" }
+    ```
+
+    | Alias | Description |
+    |-------|-------------|
+    | `"default"` | Recommended model for your account type |
+    | `"sonnet"` | Latest Sonnet (Claude Sonnet 4.6) |
+    | `"opus"` | Latest Opus (Claude Opus 4.6) |
+    | `"haiku"` | Fast Haiku model |
+    | `"sonnet[1m]"` | Sonnet with 1M token context |
+    | `"opusplan"` | Opus for planning, Sonnet for execution |
+
+    #### `agent`
+    Run the main thread as a named subagent. Value must match an agent defined in `.claude/agents/`.
+
+    ```json
+    { "agent": "code-reviewer" }
+    ```
+
+    #### `language`
+    Claude's preferred response language. Also sets voice dictation language.
+
+    ```json
+    { "language": "japanese" }
+    ```
+
+    #### `cleanupPeriodDays`
+    Sessions inactive longer than this number of days are deleted at startup. Setting to `0` deletes all transcripts at startup and disables session persistence entirely.
+
+    #### `autoUpdatesChannel`
+    Release channel: `"latest"` (default) or `"stable"`. Stable is typically one week behind latest and skips versions with major regressions.
+
+    #### `alwaysThinkingEnabled`
+    Enable extended thinking by default for all sessions. Default: `false`.
+
+    #### `includeGitInstructions`
+    Include built-in commit and PR workflow instructions in the system prompt. Set to `false` when using a custom git workflow skill. Default: `true`.
+
+    #### `availableModels`
+    Restrict which models users can select via `/model`, `--model`, or the Config tool.
+
+    ```json
+    { "availableModels": ["sonnet", "haiku"] }
+    ```
+
+    #### `effortLevel`
+    Persist the effort level across sessions. Controls reasoning depth. Values: `"low"` | `"medium"` | `"high"`. The `CLAUDE_CODE_EFFORT_LEVEL` env var takes precedence.
+
+    #### `companyAnnouncements`
+    Announcements displayed to users at startup. Multiple announcements are cycled through at random.
+
+    ```json
+    {
+      "companyAnnouncements": [
+        "Review code guidelines at docs.acme.com",
+        "All PRs require review before merge"
+      ]
+    }
+    ```
+
+    #### `env`
+    Environment variables applied to every session. Use this instead of wrapper scripts.
+
+    ```json
+    {
+      "env": {
+        "NODE_ENV": "development",
+        "CLAUDE_CODE_EFFORT_LEVEL": "medium"
+      }
+    }
+    ```
+  </Accordion>
+
+  <Accordion title="Permissions and security">
+    #### `permissions.allow` / `permissions.ask` / `permissions.deny`
+    Declarative rules controlling tool access. Arrays merge across scopes. Deny rules always win.
+
+    ```json
+    {
+      "permissions": {
+        "allow": ["Edit(*)", "Bash(npm run *)", "Bash(git *)"],
+        "ask":   ["Bash(git push *)"],
+        "deny":  ["Read(.env)", "Read(./secrets/**)"]
+      }
+    }
+    ```
+
+    **Permission rule syntax** — format: `Tool` or `Tool(specifier)`. Evaluation order: deny → ask → allow.
+
+    | Tool | Pattern | Example |
+    |------|---------|---------|
+    | `Bash` | Command pattern with wildcards | `Bash(npm run *)`, `Bash(git *)` |
+    | `Read` | File path pattern | `Read(.env)`, `Read(./secrets/**)` |
+    | `Edit` | File path pattern | `Edit(src/**)`, `Edit(*.ts)` |
+    | `Write` | File path pattern | `Write(*.md)` |
+    | `WebFetch` | `domain:hostname` | `WebFetch(domain:example.com)` |
+    | `Task` | Agent name | `Task(Explore)` |
+    | `MCP` | Server and tool | `mcp__memory__*`, `MCP(server:tool)` |
+
+    **Path prefixes for Read/Edit rules:**
+
+    | Prefix | Meaning |
+    |--------|---------|
+    | `//` | Absolute path from filesystem root |
+    | `~/` | Relative to home directory |
+    | `/` | Relative to project root |
+    | `./` or none | Relative path (current directory) |
+
+    #### `permissions.defaultMode`
+    Default permission mode when opening Claude Code.
+
+    | Mode | Behavior | Best for |
+    |------|---------|---------|
+    | `"default"` | Prompt for anything without a rule | Most interactive development |
+    | `"acceptEdits"` | Auto-approve file edits; prompt for Bash | Faster editing workflows |
+    | `"plan"` | Read-only; no edits or commands | Architecture exploration |
+    | `"bypassPermissions"` | Skip all prompts | Fully automated CI pipelines |
+
+    #### `permissions.additionalDirectories`
+    Additional working directories that Claude has access to beyond the current project root.
+
+    ```json
+    { "permissions": { "additionalDirectories": ["../shared-libs/"] } }
+    ```
+
+    #### `permissions.disableBypassPermissionsMode`
+    Set to `"disable"` to prevent `bypassPermissions` mode from being activated. Most useful in managed settings.
+
+    #### `allowManagedPermissionRulesOnly` *(managed only)*
+    When `true`, user and project allow/ask/deny rules are ignored. Only managed permission rules apply.
+  </Accordion>
+
+  <Accordion title="Sandbox">
+    The sandbox isolates Bash commands from your filesystem and network using OS-level primitives. Available on macOS, Linux, and WSL2.
+
+    #### `sandbox.enabled`
+    Enable Bash sandboxing. Default: `false`.
+
+    #### `sandbox.autoAllowBashIfSandboxed`
+    Auto-approve Bash commands when sandboxed. When the sandbox is active, commands that would normally require confirmation are automatically approved. Default: `true`.
+
+    #### `sandbox.excludedCommands`
+    Commands that bypass the sandbox and run directly in your environment.
+
+    #### `sandbox.filesystem.allowWrite`
+    Additional paths where sandboxed commands can write. Merged across all settings scopes.
+
+    #### `sandbox.filesystem.denyRead`
+    Paths where sandboxed commands cannot read. Merged with `Read(...)` deny rules.
+
+    #### `sandbox.network.allowedDomains`
+    Domains allowed for outbound network traffic. Supports wildcards like `*.example.com`.
+
+    #### `sandbox.network.allowUnixSockets`
+    Specific Unix socket paths accessible in the sandbox (for SSH agents, Docker, etc.).
+
+    **Full sandbox example:**
+
+    ```json
+    {
+      "sandbox": {
+        "enabled": true,
+        "autoAllowBashIfSandboxed": true,
+        "excludedCommands": ["git", "docker"],
+        "filesystem": {
+          "allowWrite": ["/tmp/build", "~/.kube"],
+          "denyRead": ["~/.aws/credentials"]
+        },
+        "network": {
+          "allowedDomains": ["github.com", "*.npmjs.org"],
+          "allowUnixSockets": ["/var/run/docker.sock"],
+          "allowLocalBinding": true
+        }
+      }
+    }
+    ```
+
+    | Platform | Mechanism | Notes |
+    |----------|-----------|-------|
+    | macOS | Seatbelt (TrustedBSD MAC) | Built-in, kernel-level |
+    | Linux / WSL2 | bubblewrap | Requires: `sudo apt-get install bubblewrap socat` |
+    | WSL1 | Not supported | Kernel features unavailable |
+    | Windows | Planned | Not yet available |
+  </Accordion>
+
+  <Accordion title="Hooks">
+    #### `hooks`
+    Configure custom commands to run at lifecycle events. See the [hooks documentation](https://code.claude.com/docs/en/hooks) for full format and all 19 events.
+
+    ```json
+    {
+      "hooks": {
+        "PreToolUse": [{
+          "matcher": "Bash",
+          "hooks": [{ "type": "command", "command": "/path/to/validate.sh" }]
+        }],
+        "PostToolUse": [{
+          "matcher": "*",
+          "hooks": [{ "type": "command", "command": "/path/to/audit-log.sh" }]
+        }]
+      }
+    }
+    ```
+
+    **Hook capabilities:**
+
+    | Capability | How |
+    |------------|-----|
+    | Block execution | Exit code 2 |
+    | Modify parameters | Return modified JSON |
+    | Log actions | Write to file in hook |
+    | Async processing | Set `async: true` in hook config |
+
+    **Hook JSON payload** (passed via stdin):
+
+    ```json
+    {
+      "session_id": "abc123",
+      "transcript_path": "/home/user/.claude/projects/.../transcript.jsonl",
+      "cwd": "/path/to/project",
+      "permission_mode": "default",
+      "hook_event_name": "PreToolUse",
+      "tool_name": "Bash",
+      "tool_input": { "command": "npm install lodash" }
+    }
+    ```
+
+    #### `disableAllHooks`
+    Disable all hooks and any custom status line. Default: `false`.
+
+    #### `allowedHttpHookUrls`
+    Allowlist of URL patterns that HTTP hooks may target. Supports `*` as a wildcard.
+
+    ```json
+    { "allowedHttpHookUrls": ["https://hooks.example.com/*"] }
+    ```
+  </Accordion>
+
+  <Accordion title="MCP servers">
+    #### `enableAllProjectMcpServers`
+    Automatically approve all MCP servers defined in project `.mcp.json` files. Default: `false`.
+
+    #### `enabledMcpjsonServers`
+    Allowlist of specific server names from `.mcp.json` files to approve.
+
+    #### `disabledMcpjsonServers`
+    Blocklist of specific server names from `.mcp.json` files to reject.
+
+    #### `allowedMcpServers` *(managed only)*
+    Allowlist of MCP servers users can configure. Match by `serverName`, `serverCommand`, or `serverUrl`.
+
+    ```json
+    {
+      "allowedMcpServers": [
+        { "serverName": "github" },
+        { "serverCommand": "npx @modelcontextprotocol/*" },
+        { "serverUrl": "https://mcp.company.com/*" }
+      ]
+    }
+    ```
+  </Accordion>
+
+  <Accordion title="Plans and memory">
+    #### `plansDirectory`
+    Directory where `/plan` outputs are stored. Default: `"~/.claude/plans"`.
+
+    #### `autoMemoryEnabled`
+    Enable or disable the auto-memory feature that automatically saves context across sessions. Default: `true`.
+
+    #### `autoMemoryDirectory`
+    Custom directory for auto-memory storage. Not accepted in project settings to prevent shared repos from redirecting memory writes.
+  </Accordion>
+
+  <Accordion title="Display and UX">
+    #### `outputStyle`
+    Controls how Claude communicates throughout a session.
+
+    | Value | Behavior |
+    |-------|---------|
+    | `"Default"` | Concise, task-focused responses |
+    | `"Explanatory"` | Adds reasoning blocks explaining design choices and trade-offs |
+    | `"Learning"` | Pauses at key steps, inserts `TODO(human)` markers, pair-programming mode |
+
+    Custom styles: reference any filename (without `.md`) from `.claude/styles/`.
+
+    ```json
+    { "outputStyle": "Explanatory" }
+    ```
+
+    #### `statusLine`
+    Configure a custom status line command.
+
+    ```json
+    {
+      "statusLine": {
+        "type": "command",
+        "command": "git branch --show-current"
+      }
+    }
+    ```
+
+    #### `spinnerTipsOverride`
+    Override spinner tips with custom strings.
+
+    ```json
+    {
+      "spinnerTipsOverride": {
+        "tips": ["Use /compact at 50% context", "Plan mode helps for complex tasks"],
+        "excludeDefault": true
+      }
+    }
+    ```
+
+    #### `prefersReducedMotion`
+    Reduce or disable UI animations for accessibility. Default: `false`.
+  </Accordion>
+
+  <Accordion title="Authentication">
+    #### `apiKeyHelper`
+    Shell script that outputs an auth token for model requests. Useful for short-lived credentials.
+
+    ```json
+    { "apiKeyHelper": "/bin/generate_temp_api_key.sh" }
+    ```
+
+    #### `forceLoginMethod`
+    Restrict login to Claude.ai accounts (`"claudeai"`) or Claude Console API-billing accounts (`"console"`).
+
+    #### `attribution`
+    Control attribution text added to git commits and pull requests.
+
+    ```json
+    {
+      "attribution": {
+        "commit": "Generated with Claude Code",
+        "pr": ""
+      }
+    }
+    ```
+  </Accordion>
+
+  <Accordion title="Worktrees (large monorepos)">
+    #### `worktree.symlinkDirectories`
+    Directories to symlink from the main repo into each worktree, avoiding large duplicated directories on disk.
+
+    #### `worktree.sparsePaths`
+    Directories to check out in each worktree via git sparse-checkout (cone mode).
+
+    ```json
+    {
+      "worktree": {
+        "symlinkDirectories": ["node_modules", ".cache"],
+        "sparsePaths": ["packages/my-app", "shared/utils"]
+      }
+    }
+    ```
+  </Accordion>
+</AccordionGroup>
+
+## Environment variables
+
+Set in your shell before launching `claude`, or configure under the `env` key in settings.json to apply to every session.
+
+<AccordionGroup>
+  <Accordion title="Authentication">
+    | Variable | Description |
+    |----------|-------------|
+    | `ANTHROPIC_API_KEY` | API key for direct Anthropic API access |
+    | `ANTHROPIC_AUTH_TOKEN` | OAuth token (alternative to API key) |
+    | `ANTHROPIC_BASE_URL` | Custom API endpoint for proxies or private deployments |
+    | `CLAUDE_CONFIG_DIR` | Custom config directory path (overrides default `~/.claude`) |
+  </Accordion>
+
+  <Accordion title="Model selection">
+    | Variable | Description |
+    |----------|-------------|
+    | `ANTHROPIC_MODEL` | Model to use. Accepts aliases or full model IDs. Overrides the `model` setting |
+    | `CLAUDE_CODE_SUBAGENT_MODEL` | Override model for subagents (e.g., `haiku`) |
+    | `CLAUDE_CODE_EFFORT_LEVEL` | Set effort level: `low`, `medium`, `high`, `max` (Opus 4.6 only), or `auto` |
+  </Accordion>
+
+  <Accordion title="Context window and compaction">
+    | Variable | Description |
+    |----------|-------------|
+    | `CLAUDE_AUTOCOMPACT_PCT_OVERRIDE` | Auto-compact threshold percentage (1–100). Default ~95%. Lower values (e.g., `50`) trigger compaction earlier |
+    | `CLAUDE_CODE_AUTO_COMPACT_WINDOW` | Context capacity in tokens used for compaction calculations |
+    | `CLAUDE_CODE_DISABLE_1M_CONTEXT` | Disable 1M token context window (`1` to disable) |
+    | `CLAUDE_CODE_MAX_OUTPUT_TOKENS` | Max output tokens per response. Default: 32,000 (64,000 for Opus 4.6) |
+  </Accordion>
+
+  <Accordion title="Timeouts and limits">
+    | Variable | Description |
+    |----------|-------------|
+    | `BASH_DEFAULT_TIMEOUT_MS` | Default Bash command timeout in milliseconds |
+    | `BASH_MAX_TIMEOUT_MS` | Maximum Bash command timeout in milliseconds |
+    | `BASH_MAX_OUTPUT_LENGTH` | Maximum Bash output length |
+    | `MCP_TIMEOUT` | MCP server startup timeout in ms |
+    | `MCP_TOOL_TIMEOUT` | MCP tool execution timeout in ms |
+  </Accordion>
+
+  <Accordion title="Feature toggles">
+    | Variable | Description |
+    |----------|-------------|
+    | `CLAUDE_CODE_DISABLE_ADAPTIVE_THINKING` | Disable adaptive thinking (`1` to disable) |
+    | `CLAUDE_CODE_DISABLE_BACKGROUND_TASKS` | Disable background tasks (`1` to disable) |
+    | `CLAUDE_CODE_DISABLE_AUTO_MEMORY` | Disable auto-memory (`1` to disable) |
+    | `CLAUDE_CODE_DISABLE_FAST_MODE` | Disable fast mode entirely (`1` to disable) |
+    | `CLAUDE_CODE_DISABLE_GIT_INSTRUCTIONS` | Disable git-related system prompt instructions |
+    | `DISABLE_TELEMETRY` | Disable telemetry (`1` to disable) |
+    | `DISABLE_ERROR_REPORTING` | Disable error reporting (`1` to disable) |
+    | `CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC` | Disables autoupdater, feedback command, error reporting, and telemetry together |
+  </Accordion>
+
+  <Accordion title="Cloud providers (Bedrock, Vertex, Foundry)">
+    | Variable | Description |
+    |----------|-------------|
+    | `CLAUDE_CODE_USE_BEDROCK` | Use AWS Bedrock (`1` to enable) |
+    | `CLAUDE_CODE_USE_VERTEX` | Use Google Vertex AI (`1` to enable) |
+    | `CLAUDE_CODE_USE_FOUNDRY` | Use Microsoft Foundry (`1` to enable) |
+    | `AWS_BEARER_TOKEN_BEDROCK` | Bedrock API key for authentication |
+    | `ANTHROPIC_FOUNDRY_BASE_URL` | Base URL for the Foundry resource |
+  </Accordion>
+
+  <Accordion title="Proxy and network">
+    | Variable | Description |
+    |----------|-------------|
+    | `HTTP_PROXY` | HTTP proxy URL for network requests |
+    | `HTTPS_PROXY` | HTTPS proxy URL for network requests |
+    | `NO_PROXY` | Comma-separated list of hosts that bypass the proxy |
+    | `CLAUDE_CODE_CLIENT_CERT` | Client certificate path for mTLS |
+  </Accordion>
+</AccordionGroup>
+
+## Configuration decision guide
+
+Use this table to decide which mechanism to use for a given requirement:
+
+| Goal | Mechanism | Location |
+|------|-----------|----------|
+| Set default model for all sessions | `model` setting | `~/.claude/settings.json` |
+| Lock model choices for a team | `availableModels` array | `.claude/settings.json` |
+| Auto-approve safe commands | `permissions.allow` rules | `.claude/settings.json` |
+| Block sensitive file reads | `permissions.deny` rules | `.claude/settings.json` or managed |
+| Require confirmation for destructive operations | `permissions.ask` rules | `.claude/settings.json` |
+| Set personal preferences (not team-shared) | User settings | `~/.claude/settings.json` |
+| Override a setting for one session | CLI flags (`--permission-mode`) | Command line |
+| Enforce policies users cannot override | Managed settings | `managed-settings.json` |
+| Control compaction threshold | `CLAUDE_AUTOCOMPACT_PCT_OVERRIDE` | `env` in settings or shell |
+| Enable sandbox for a project | `sandbox.enabled: true` | `.claude/settings.json` |
+| Short-lived API credentials | `apiKeyHelper` script | `~/.claude/settings.json` |
+| Silence all telemetry | `CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1` | Shell or `env` in settings |
+| Store project conventions | `./CLAUDE.md` | Project root |
+
+## Complete example settings.json
+
+```json
+{
+  "$schema": "https://json.schemastore.org/claude-code-settings.json",
+  "model": "sonnet",
+  "language": "english",
+  "cleanupPeriodDays": 30,
+  "autoUpdatesChannel": "stable",
+  "alwaysThinkingEnabled": false,
+  "includeGitInstructions": true,
+  "effortLevel": "medium",
+  "plansDirectory": "./plans",
+
+  "worktree": {
+    "symlinkDirectories": ["node_modules"],
+    "sparsePaths": ["packages/my-app", "shared/utils"]
+  },
+
+  "permissions": {
+    "allow": [
+      "Edit(*)",
+      "Write(*)",
+      "Bash(npm run *)",
+      "Bash(git *)",
+      "WebFetch(domain:*)",
+      "mcp__*"
+    ],
+    "ask": ["Bash(git push *)"],
+    "deny": [
+      "Read(.env)",
+      "Read(./secrets/**)"
+    ],
+    "additionalDirectories": ["../shared/"],
+    "defaultMode": "acceptEdits"
+  },
+
+  "enableAllProjectMcpServers": true,
+
+  "sandbox": {
+    "enabled": true,
+    "excludedCommands": ["git", "docker"],
+    "filesystem": {
+      "allowWrite": ["/tmp/build"],
+      "denyRead": ["~/.aws/credentials"]
+    },
+    "network": {
+      "allowedDomains": ["github.com", "*.npmjs.org"],
+      "allowUnixSockets": ["/var/run/docker.sock"]
+    }
+  },
+
+  "attribution": {
+    "commit": "Generated with Claude Code",
+    "pr": ""
+  },
+
+  "statusLine": {
+    "type": "command",
+    "command": "git branch --show-current"
+  },
+
+  "env": {
+    "NODE_ENV": "development",
+    "CLAUDE_CODE_EFFORT_LEVEL": "medium"
+  }
+}
+```
+
+<CardGroup cols={2}>
+  <Card title="Architecture internals" icon="cpu" href="/core/architecture">
+    The permission model layers and how settings interact with the master loop.
+  </Card>
+  <Card title="Context management" icon="layers" href="/core/context-management">
+    CLAUDE.md best practices and how settings affect context budget and compaction.
+  </Card>
+  <Card title="Hooks and automation" icon="webhook" href="/workflows/hooks-and-automation">
+    Build PreToolUse and PostToolUse hooks to enforce policies at execution time.
+  </Card>
+  <Card title="Security hardening" icon="shield" href="/security/security-hardening">
+    Recommended managed settings configurations for production and team environments.
+  </Card>
+</CardGroup>

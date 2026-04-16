@@ -1,0 +1,293 @@
+---
+title: "Automating Claude Code with Event Hooks"
+description: "Use event-driven hooks to block dangerous actions, detect prompt injection, scan for secrets, and build custom automation around Claude Code sessions."
+---
+
+Hooks are scripts that execute automatically when Claude Code emits lifecycle events — before a tool runs, after a file is written, when a session starts, or when Claude finishes responding. They give you a programmable layer around Claude's actions: you can block destructive commands before they happen, warn on detected secrets in output, auto-format code after edits, or log every tool call to a structured JSONL file for cost tracking.
+
+Unlike permissions (which ask you to approve individual actions interactively), hooks run silently in the background. A `PreToolUse` hook that exits with code `2` blocks the operation entirely and shows Claude an error message. A `PostToolUse` hook that outputs JSON with a `systemMessage` key injects context into Claude's next turn. This makes hooks the right tool for enforcement, enrichment, and automation that should happen on every matching event — not occasionally on request.
+
+## Hook event types
+
+| Event | When it fires | Typical use cases |
+|-------|---------------|-------------------|
+| `SessionStart` | Session begins or resumes | Environment initialization, config integrity checks, CLAUDE.md scanning |
+| `UserPromptSubmit` | User sends a message | Context enrichment, git status injection |
+| `PreToolUse` | Before a tool executes | Block dangerous commands, detect injection, validate file paths |
+| `PermissionRequest` | Permission dialog appears | Custom approval logic |
+| `PostToolUse` | After a tool succeeds | Auto-format, logging, secret scanning of outputs |
+| `PostToolUseFailure` | After a tool fails | Error logging, recovery |
+| `Notification` | Claude sends a notification | Sound alerts, external notifications |
+| `Stop` | Claude finishes responding | Post-response state saving, learning capture |
+| `SubagentStart` / `SubagentStop` | Sub-agent lifecycle | Agent initialization and cleanup |
+| `TaskCompleted` | Task marked complete | Workflow triggers |
+| `WorktreeCreate` / `WorktreeRemove` | Agent worktree lifecycle | Set up or tear down per-worktree databases |
+| `PreCompact` | Before context compaction | Save state before compaction |
+| `SessionEnd` | Session terminates | Session summary analytics |
+
+**Exit code convention for `PreToolUse`**:
+
+- `exit 0` — allow the operation
+- `exit 2` — block the operation (stderr message shown to Claude)
+
+## Available hook examples
+
+The guide ships with 35+ ready-to-use bash hooks and 2 PowerShell hooks in `examples/hooks/`. The most impactful security hooks:
+
+<CardGroup cols={2}>
+  <Card title="dangerous-actions-blocker" icon="ban">
+    Blocks `rm -rf /`, fork bombs, `DROP DATABASE`, force pushes to main/master, npm publish, and edits to `.env` / SSH key files. The most comprehensive safety net.
+  </Card>
+  <Card title="prompt-injection-detector" icon="bug">
+    Detects role override attempts ("ignore previous instructions"), jailbreak patterns ("DAN mode", "no restrictions"), delimiter injection (`</system>`, `[INST]`), base64-encoded payloads, and ANSI escape sequences.
+  </Card>
+  <Card title="output-secrets-scanner" icon="key">
+    Runs after every tool execution and scans output for API keys (OpenAI, Anthropic, AWS, GCP, Stripe), GitHub tokens, JWT tokens, private keys, and database URLs with embedded passwords.
+  </Card>
+  <Card title="unicode-injection-scanner" icon="font">
+    Detects zero-width characters (U+200B–U+200D), RTL/LTR override characters (U+202A–U+202E), ANSI escape sequences, null bytes, and Unicode tag characters — all techniques used to hide malicious instructions in files.
+  </Card>
+</CardGroup>
+
+## Real hook: dangerous-actions-blocker
+
+Here is the full source of `examples/hooks/bash/dangerous-actions-blocker.sh` — the most commonly deployed hook in the guide. Read it to understand the input format and exit code pattern before writing your own hooks.
+
+```bash
+#!/bin/bash
+# Hook: PreToolUse - Block dangerous actions
+# Exit 0 = allow, Exit 2 = block (stderr message shown to Claude)
+
+set -e
+
+# Read JSON from stdin
+INPUT=$(cat)
+
+TOOL_NAME=$(echo "$INPUT" | jq -r '.tool_name // empty')
+TOOL_INPUT=$(echo "$INPUT" | jq -r '.tool_input // empty')
+
+# === BASH: Dangerous commands ===
+if [[ "$TOOL_NAME" == "Bash" ]]; then
+    COMMAND=$(echo "$TOOL_INPUT" | jq -r '.command // empty')
+
+    DANGEROUS_PATTERNS=(
+        "rm -rf /"
+        "rm -rf ~"
+        "dd if="
+        "mkfs"
+        ":(){:|:&};:"          # Fork bomb
+        "> /dev/sda"
+        "chmod -R 777 /"
+        "sudo rm"
+        "DROP DATABASE"
+        "DROP TABLE"
+        "--no-preserve-root"
+    )
+
+    for pattern in "${DANGEROUS_PATTERNS[@]}"; do
+        if [[ "$COMMAND" == *"$pattern"* ]]; then
+            echo "BLOCKED: Dangerous command detected: '$pattern'" >&2
+            exit 2
+        fi
+    done
+
+    # Block force push to main/master
+    if echo "$COMMAND" | grep -qE "git push.*(-f|--force).*(main|master)"; then
+        echo "BLOCKED: Force push to main/master is forbidden" >&2
+        exit 2
+    fi
+fi
+
+# === EDIT/WRITE: Sensitive files ===
+if [[ "$TOOL_NAME" == "Edit" || "$TOOL_NAME" == "Write" ]]; then
+    FILE_PATH=$(echo "$TOOL_INPUT" | jq -r '.file_path // empty')
+
+    PROTECTED_FILES=(
+        ".env" ".env.local" ".env.production"
+        "credentials.json" "serviceAccountKey.json"
+        "id_rsa" "id_ed25519" "id_ecdsa"
+        ".npmrc" ".pypirc" "secrets.yml"
+    )
+
+    FILENAME=$(basename "$FILE_PATH")
+    for protected in "${PROTECTED_FILES[@]}"; do
+        if [[ "$FILENAME" == "$protected" ]]; then
+            echo "BLOCKED: Editing sensitive file '$FILENAME' is forbidden" >&2
+            exit 2
+        fi
+    done
+fi
+
+# Allow by default
+exit 0
+```
+
+<Note>
+Hooks receive all input via stdin as a JSON object. Use `jq` to extract fields — it is required and must be installed (`brew install jq` / `apt-get install jq`).
+</Note>
+
+## PowerShell hooks for Windows
+
+The same patterns work on Windows with PowerShell. The guide includes `examples/hooks/powershell/security-check.ps1` and `auto-format.ps1`.
+
+```powershell
+# PreToolUse hook — Block commands containing secrets
+$inputJson = [Console]::In.ReadToEnd() | ConvertFrom-Json
+$tool = $inputJson.tool_name
+
+if ($tool -eq "Bash") {
+    $command = $inputJson.tool_input.command
+
+    $patterns = @(
+        "password=", "secret=", "api_key=",
+        "token=", "aws_access_key", "private_key"
+    )
+
+    foreach ($pattern in $patterns) {
+        if ($command -match [regex]::Escape($pattern)) {
+            Write-Output "{`"decision`": `"block`", `"reason`": `"Potential secret: $pattern`"}"
+            exit 2
+        }
+    }
+}
+
+exit 0
+```
+
+On Windows, set the execution policy before registering hooks:
+
+```powershell
+Set-ExecutionPolicy RemoteSigned -Scope CurrentUser
+```
+
+## Configuring hooks in settings
+
+Hooks are registered in `.claude/settings.json` (project-level, shared with team) or `~/.claude/settings.json` (personal, applies to all projects).
+
+```json
+{
+  "hooks": {
+    "PreToolUse": [
+      {
+        "matcher": "Bash|Edit|Write",
+        "hooks": [{
+          "type": "command",
+          "command": "$CLAUDE_PROJECT_DIR/.claude/hooks/dangerous-actions-blocker.sh",
+          "timeout": 5000
+        }]
+      },
+      {
+        "matcher": "Edit|Write",
+        "hooks": [{
+          "type": "command",
+          "command": "$CLAUDE_PROJECT_DIR/.claude/hooks/unicode-injection-scanner.sh",
+          "timeout": 5000
+        }]
+      }
+    ],
+    "PostToolUse": [
+      {
+        "matcher": "",
+        "hooks": [{
+          "type": "command",
+          "command": "$CLAUDE_PROJECT_DIR/.claude/hooks/output-secrets-scanner.sh",
+          "timeout": 5000
+        }]
+      }
+    ],
+    "SessionStart": [
+      {
+        "hooks": [{
+          "type": "command",
+          "command": "$CLAUDE_PROJECT_DIR/.claude/hooks/claudemd-scanner.sh",
+          "timeout": 5000
+        }]
+      }
+    ]
+  }
+}
+```
+
+**Matcher patterns**:
+
+- `""` or omit — match all tools
+- `"Bash"` — match only the Bash tool
+- `"Edit|Write"` — match Edit or Write
+- `"Bash|Edit|Write"` — match multiple tools
+
+## Setting up your first hook
+
+<Steps>
+  <Step title="Create the hooks directory">
+    ```bash
+    mkdir -p .claude/hooks
+    ```
+  </Step>
+  <Step title="Copy a hook from the examples">
+    ```bash
+    cp /path/to/examples/hooks/bash/dangerous-actions-blocker.sh .claude/hooks/
+    chmod +x .claude/hooks/dangerous-actions-blocker.sh
+    ```
+  </Step>
+  <Step title="Register the hook in settings">
+    Create or edit `.claude/settings.json`:
+
+    ```json
+    {
+      "hooks": {
+        "PreToolUse": [
+          {
+            "matcher": "Bash|Edit|Write",
+            "hooks": [{
+              "type": "command",
+              "command": "$CLAUDE_PROJECT_DIR/.claude/hooks/dangerous-actions-blocker.sh",
+              "timeout": 5000
+            }]
+          }
+        ]
+      }
+    }
+    ```
+  </Step>
+  <Step title="Test the hook">
+    Start a Claude Code session and ask it to run a command that should be blocked:
+
+    ```
+    > Run: rm -rf /tmp/test
+    ```
+
+    You should see the hook warning. Then try a safe command to confirm the default `exit 0` path allows it.
+  </Step>
+  <Step title="Commit the hook to your repository">
+    Project-level hooks in `.claude/hooks/` are shared with your team when committed:
+
+    ```bash
+    git add .claude/hooks/ .claude/settings.json
+    git commit -m "Add dangerous-actions-blocker hook"
+    ```
+  </Step>
+</Steps>
+
+## Hook security considerations
+
+<Warning>
+Hooks execute with the same privileges as your Claude Code process. A compromised or malicious hook is as dangerous as running arbitrary shell scripts. Apply the same scrutiny to hook code that you would to any shell script in your project.
+</Warning>
+
+**Key security rules**:
+
+1. **Never store secrets in hooks** — use environment variables referenced from the hook, not hardcoded values.
+2. **Validate stdin input** — always use `jq` to parse the JSON input safely; do not `eval` raw input.
+3. **Use specific matchers** — avoid matching `".*"` for every hook; scope each hook to the tools it needs to inspect.
+4. **Keep timeouts short** — hooks block Claude until they complete. Default to 5000ms. Long-running hooks degrade the interactive experience.
+5. **Log blocked operations** — when a hook exits 2, write the reason to stderr and optionally to a log file so you can audit what was blocked and why.
+6. **Test hooks in isolation** — run the hook script directly with test JSON input before deploying it.
+
+```bash
+# Test a hook manually
+echo '{"tool_name":"Bash","tool_input":{"command":"rm -rf /"}}' \
+  | bash .claude/hooks/dangerous-actions-blocker.sh
+# Expected: exits 2, prints BLOCKED message
+```
+
+7. **Be careful with `SessionStart` hooks that scan files** — if you clone an unfamiliar repository, a malicious `CLAUDE.md` could contain instructions that compromise your session. The `claudemd-scanner.sh` hook detects common injection patterns at session start.

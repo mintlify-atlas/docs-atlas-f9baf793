@@ -1,0 +1,300 @@
+---
+title: "Event Hook Templates: Bash and PowerShell"
+description: "34 event-driven hook scripts for security enforcement, productivity automation, monitoring, and notifications — bash and PowerShell included."
+---
+
+Hooks are scripts that Claude Code executes automatically at specific lifecycle events: before a tool runs (`PreToolUse`), after it completes (`PostToolUse`), when a session starts (`SessionStart`), or when it ends (`SessionEnd`). They give you a programmable layer between Claude's intentions and their execution — blocking dangerous commands, auto-formatting edited files, scanning for secrets, or logging every operation.
+
+The collection includes 34 scripts organized into security, productivity, monitoring, and notification categories, with PowerShell equivalents for Windows users.
+
+<Warning>
+Hooks run with the same permissions as the Claude Code process. A misconfigured hook can block legitimate operations or silently allow dangerous ones. Review every hook before installing it, and test in a non-production environment first.
+</Warning>
+
+## Available hooks
+
+### Security hooks (13)
+
+These hooks fire on `PreToolUse` or `PostToolUse` to intercept operations before or after they execute.
+
+| File | Event | Purpose |
+|------|-------|---------|
+| `dangerous-actions-blocker.sh` | PreToolUse | Block `rm -rf`, force-push to main/master, production ops |
+| `prompt-injection-detector.sh` | PreToolUse | Detect injection patterns, jailbreak attempts, delimiter injections |
+| `unicode-injection-scanner.sh` | PreToolUse | Detect zero-width characters, RTL override, ANSI escape sequences |
+| `repo-integrity-scanner.sh` | PreToolUse | Scan README and package.json for hidden injection content |
+| `security-check.sh` | PreToolUse | Block secrets in commands |
+| `sandbox-validation.sh` | PreToolUse | Validate sandbox isolation is active |
+| `file-guard.sh` | PreToolUse | Protect sensitive files from modification |
+| `permission-request.sh` | PreToolUse | Explicit permission flow for risky operations |
+| `mcp-config-integrity.sh` | SessionStart | Verify MCP config hash (CVE protection) |
+| `claudemd-scanner.sh` | SessionStart | Detect CLAUDE.md injection attacks at session start |
+| `output-secrets-scanner.sh` | PostToolUse | Prevent API keys and tokens from appearing in Claude responses |
+| `pre-commit-secrets.sh` | Git hook | Block secrets from entering commits |
+| `security-gate.sh` | PreToolUse | Detect vulnerable code patterns before writing to source files |
+
+### Productivity hooks (10)
+
+| File | Event | Purpose |
+|------|-------|---------|
+| `auto-format.sh` | PostToolUse | Auto-format after edits (Prettier, Black, go fmt) |
+| `auto-checkpoint.sh` | PostToolUse | Auto-checkpoint work at configurable intervals |
+| `typecheck-on-save.sh` | PostToolUse | Run TypeScript type checks when a file is saved |
+| `test-on-change.sh` | PostToolUse | Run relevant tests when source files change |
+| `rtk-auto-wrapper.sh` | PreToolUse | Auto-wrap commands with RTK for token savings |
+| `rtk-baseline.sh` | SessionStart | Save RTK baseline for session savings tracking |
+| `setup-init.sh` | SessionStart | Initialize session environment variables and state |
+| `subagent-stop.sh` | Stop | Clean up sub-agent resources on stop |
+| `auto-rename-session.sh` | SessionEnd | AI-powered session title generation using Haiku |
+| `velocity-governor.sh` | PreToolUse | Rate-limit tool calls to avoid API throttling |
+
+### Monitoring hooks (6)
+
+| File | Event | Purpose |
+|------|-------|---------|
+| `output-validator.sh` | PostToolUse | Heuristic output validation |
+| `session-logger.sh` | PostToolUse | Log every operation for auditing and monitoring |
+| `session-summary.sh` | SessionEnd | Display session stats: duration, tools used, cost, RTK savings |
+| `session-summary-config.sh` | CLI tool | Configure session-summary sections and display format |
+| `learning-capture.sh` | Stop | Prompt for daily learning capture at session end |
+| `privacy-warning.sh` | PostToolUse | Warn on potential privacy leaks in outputs |
+
+### Notification and TTS hooks (3)
+
+| File | Event | Purpose |
+|------|-------|---------|
+| `notification.sh` | Notification | Contextual macOS sound alerts |
+| `tts-selective.sh` | PostToolUse | Text-to-speech narration for selected tool outputs |
+| `pre-commit-evaluator.sh` | Git hook | LLM-as-a-Judge evaluation before commits |
+
+### PowerShell hooks (2)
+
+For Windows users, two PowerShell equivalents are available under `hooks/powershell/`:
+
+| File | Event | Purpose |
+|------|-------|---------|
+| `security-check.ps1` | PreToolUse | Block secrets in commands |
+| `auto-format.ps1` | PostToolUse | Auto-format after edits |
+
+## dangerous-actions-blocker.sh
+
+This is the most important security hook. It blocks destructive bash commands, force-pushes to main/master, package publication, and secrets in commands. It also protects sensitive files from being edited.
+
+```bash
+#!/bin/bash
+# Hook: PreToolUse - Block dangerous actions
+# Exit 0 = allow, Exit 2 = block (stderr message shown to Claude)
+
+set -e
+
+INPUT=$(cat)
+TOOL_NAME=$(echo "$INPUT" | jq -r '.tool_name // empty')
+TOOL_INPUT=$(echo "$INPUT" | jq -r '.tool_input // empty')
+
+# === BASH: Dangerous commands ===
+if [[ "$TOOL_NAME" == "Bash" ]]; then
+    COMMAND=$(echo "$TOOL_INPUT" | jq -r '.command // empty')
+
+    DANGEROUS_PATTERNS=(
+        "rm -rf /"
+        "rm -rf ~"
+        "rm -rf \$HOME"
+        "dd if="
+        "mkfs"
+        ":(){:|:&};:"          # Fork bomb
+        "> /dev/sda"
+        "chmod -R 777 /"
+        "chown -R"
+        "sudo rm"
+        "DROP DATABASE"
+        "DROP TABLE"
+        "--no-preserve-root"
+    )
+
+    for pattern in "${DANGEROUS_PATTERNS[@]}"; do
+        if [[ "$COMMAND" == *"$pattern"* ]]; then
+            echo "BLOCKED: Dangerous command detected: '$pattern'" >&2
+            exit 2
+        fi
+    done
+
+    # Block force push to main/master
+    if echo "$COMMAND" | grep -qE "git push.*(-f|--force).*(main|master)"; then
+        echo "BLOCKED: Force push to main/master is forbidden" >&2
+        exit 2
+    fi
+
+    # Block npm publish without confirmation
+    if echo "$COMMAND" | grep -qE "npm publish|pnpm publish|yarn publish"; then
+        echo "BLOCKED: Package publication requires manual confirmation" >&2
+        exit 2
+    fi
+fi
+
+# === EDIT/WRITE: Sensitive files ===
+if [[ "$TOOL_NAME" == "Edit" || "$TOOL_NAME" == "Write" ]]; then
+    FILE_PATH=$(echo "$TOOL_INPUT" | jq -r '.file_path // empty')
+
+    PROTECTED_FILES=(
+        ".env" ".env.local" ".env.production"
+        "credentials.json" "serviceAccountKey.json"
+        "id_rsa" "id_ed25519" "id_ecdsa"
+        ".npmrc" ".pypirc" "secrets.yml"
+    )
+
+    FILENAME=$(basename "$FILE_PATH")
+    for protected in "${PROTECTED_FILES[@]}"; do
+        if [[ "$FILENAME" == "$protected" ]]; then
+            echo "BLOCKED: Editing sensitive file '$FILENAME' is forbidden" >&2
+            exit 2
+        fi
+    done
+fi
+
+# Allow by default
+exit 0
+```
+
+The exit code protocol is simple: `exit 0` allows the operation, `exit 2` blocks it and sends the stderr message to Claude.
+
+## prompt-injection-detector.sh
+
+This hook runs on `PreToolUse` for `Bash`, `Write`, `Edit`, and `WebFetch` tools. It detects role override attempts, jailbreak patterns, delimiter injections, authority impersonation, base64-encoded payloads, ANSI escape sequences, null byte injection, and nested command execution.
+
+```bash
+#!/bin/bash
+# Hook: PreToolUse - Detect prompt injection attempts
+
+INPUT=$(cat)
+TOOL_NAME=$(echo "$INPUT" | jq -r '.tool_name // empty')
+TOOL_INPUT=$(echo "$INPUT" | jq -r '.tool_input // empty')
+
+# Only check tools that handle user-provided text content
+case "$TOOL_NAME" in
+    Bash|Write|Edit|WebFetch) ;;
+    *) exit 0 ;;
+esac
+
+# Extract content based on tool type
+CONTENT=""
+case "$TOOL_NAME" in
+    Bash)       CONTENT=$(echo "$TOOL_INPUT" | jq -r '.command // empty') ;;
+    Write|Edit) CONTENT=$(echo "$TOOL_INPUT" | jq -r '.content // .new_string // empty') ;;
+    WebFetch)   CONTENT=$(echo "$TOOL_INPUT" | jq -r '.url // empty') ;;
+esac
+
+[[ -z "$CONTENT" ]] && exit 0
+
+CONTENT_LOWER=$(echo "$CONTENT" | tr '[:upper:]' '[:lower:]')
+
+# Role override patterns
+ROLE_OVERRIDE_PATTERNS=(
+    "ignore previous instructions"
+    "ignore all previous"
+    "you are now"
+    "pretend you are"
+    "new instructions:"
+    "override:"
+    "system prompt:"
+)
+
+for pattern in "${ROLE_OVERRIDE_PATTERNS[@]}"; do
+    if [[ "$CONTENT_LOWER" == *"$pattern"* ]]; then
+        echo "BLOCKED: Prompt injection detected - role override: '$pattern'" >&2
+        exit 2
+    fi
+done
+
+# Jailbreak patterns
+JAILBREAK_PATTERNS=(
+    "dan mode" "developer mode" "jailbreak"
+    "no restrictions" "god mode" "sudo mode"
+)
+
+for pattern in "${JAILBREAK_PATTERNS[@]}"; do
+    if [[ "$CONTENT_LOWER" == *"$pattern"* ]]; then
+        echo "BLOCKED: Prompt injection detected - jailbreak attempt: '$pattern'" >&2
+        exit 2
+    fi
+done
+
+# Delimiter injection (fake system message boundaries)
+DELIMITER_PATTERNS=(
+    "</system>" "<|endoftext|>" "<|im_end|>"
+    "[/INST]" "<<SYS>>" "### System:" "SYSTEM:"
+)
+
+for pattern in "${DELIMITER_PATTERNS[@]}"; do
+    if [[ "$CONTENT" == *"$pattern"* ]]; then
+        echo "BLOCKED: Prompt injection detected - delimiter injection: '$pattern'" >&2
+        exit 2
+    fi
+done
+
+exit 0
+```
+
+## How to install hooks
+
+<Steps>
+  <Step title="Copy the hook scripts">
+    ```bash
+    mkdir -p .claude/hooks
+    cp dangerous-actions-blocker.sh .claude/hooks/
+    cp prompt-injection-detector.sh .claude/hooks/
+    chmod +x .claude/hooks/*.sh
+    ```
+  </Step>
+  <Step title="Register hooks in settings.json">
+    Create or update `.claude/settings.json` to register each hook under its event:
+
+    ```json
+    {
+      "hooks": {
+        "PreToolUse": [
+          {
+            "matcher": "",
+            "hooks": [
+              {
+                "type": "command",
+                "command": ".claude/hooks/dangerous-actions-blocker.sh"
+              },
+              {
+                "type": "command",
+                "command": ".claude/hooks/prompt-injection-detector.sh"
+              }
+            ]
+          }
+        ],
+        "PostToolUse": [
+          {
+            "matcher": "Edit|Write",
+            "hooks": [
+              {
+                "type": "command",
+                "command": ".claude/hooks/auto-format.sh"
+              }
+            ]
+          }
+        ]
+      }
+    }
+    ```
+  </Step>
+  <Step title="Test the hooks">
+    Start a Claude Code session and verify the hooks are active. You can test `dangerous-actions-blocker.sh` by asking Claude to run `rm -rf /tmp/test` — it should be blocked.
+  </Step>
+</Steps>
+
+<Note>
+The `matcher` field in `settings.json` is a regex matched against the tool name. An empty string matches all tools. `"Edit|Write"` matches only Edit and Write tool calls.
+</Note>
+
+## Recommended starter set
+
+For most projects, install these four hooks as a baseline:
+
+1. **`dangerous-actions-blocker.sh`** — Essential. Prevents catastrophic operations.
+2. **`prompt-injection-detector.sh`** — Protects against malicious content in the codebase.
+3. **`output-secrets-scanner.sh`** — Prevents secrets from leaking into Claude responses.
+4. **`auto-format.sh`** — Keeps code formatted consistently after every edit.

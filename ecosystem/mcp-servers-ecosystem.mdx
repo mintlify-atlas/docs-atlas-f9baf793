@@ -1,0 +1,411 @@
+---
+title: "MCP Servers Ecosystem for Claude Code"
+description: "Official and community MCP servers for Claude Code — evaluated for security, production readiness, and integration patterns with trust-based vetting guidance."
+---
+
+The Model Context Protocol (MCP) ecosystem has grown from a handful of official Anthropic servers into a broad landscape of thousands of community contributions. Choosing the right servers — and knowing how to evaluate new ones — is as important as knowing how to configure them. This page covers the official servers you should reach for by default, the community servers that have passed a systematic quality review, how to categorize servers by function, and how to vet anything new before trusting it with your codebase.
+
+<Note>
+  Not sure whether to use an MCP server or a CLI tool? The general rule: prefer MCP servers when you need structured, composable output that chains with other tools. Prefer CLI tools when you need raw flexibility, interactive flags, or operations the MCP spec doesn't support.
+</Note>
+
+## Official vs Community Servers
+
+Official Anthropic servers ship with guaranteed stability and are maintained by Anthropic directly. Community servers are maintained by organizations or individuals and require individual evaluation before use in production.
+
+| Type | Examples | Characteristics | Use When |
+|------|----------|-----------------|----------|
+| **Official** | filesystem, memory, brave-search, github | Anthropic-maintained, guaranteed stability | Default choice, core functionality |
+| **Community** | Playwright, Semgrep, Kubernetes | Maintained by orgs/individuals, can be production-ready | Specialized needs, ecosystem integration |
+
+**Key difference**: Official servers have Anthropic SLA backing. Community servers require you to apply the evaluation framework below before trusting them.
+
+## Official Anthropic MCP Servers
+
+### Git MCP
+
+The official Anthropic server for Git repository interaction. Provides programmatic access to Git operations with structured output designed for LLM consumption.
+
+**Repository**: [modelcontextprotocol/servers/git](https://github.com/modelcontextprotocol/servers/tree/main/src/git) | **Quality Score**: 8.5/10
+
+<Accordion title="Key tools and capabilities">
+
+| Tool | Description |
+|------|-------------|
+| `git_status` | Working tree status (staged, unstaged, untracked) |
+| `git_log` | Commit history with ISO 8601 or relative date filtering |
+| `git_diff` | Token-efficient diffs with `context_lines` control |
+| `git_commit` | Create commits with structured output |
+| `git_add` | Stage files by pattern |
+| `git_branch` | List and filter branches by SHA contains/excludes |
+| `git_create_branch` | Create new branch |
+| `git_checkout` | Switch branches or commits |
+
+</Accordion>
+
+```json
+{
+  "mcpServers": {
+    "git": {
+      "command": "uvx",
+      "args": ["mcp-server-git", "--repository", "/path/to/repo"]
+    }
+  }
+}
+```
+
+**Decision matrix: Git MCP vs GitHub MCP vs Bash tool**
+
+| Operation | Git MCP | GitHub MCP | Bash Tool |
+|-----------|---------|------------|-----------|
+| Local commits, branches, diffs | ✅ Best | ❌ | ⚠️ OK |
+| PR creation, issue management | ❌ | ✅ Best | ⚠️ gh CLI |
+| Interactive rebase (`-i` flag) | ❌ | ❌ | ✅ Best |
+| Reflog recovery, git bisect | ❌ | ❌ | ✅ Best |
+
+### Chrome DevTools MCP
+
+Official Anthropic server for Chrome DevTools Protocol integration. Complements Playwright MCP (testing) with development-focused debugging capabilities.
+
+| Capability | Details |
+|------------|---------|
+| Console Access | Browser console logs, errors, warnings |
+| Network Monitor | HTTP requests, responses, headers |
+| DOM Inspection | Element properties, structure queries |
+| Performance Profiling | CPU profiles, memory snapshots |
+
+```json
+{
+  "mcpServers": {
+    "chrome-devtools": {
+      "command": "npx",
+      "args": ["@modelcontextprotocol/server-chrome-devtools"]
+    }
+  }
+}
+```
+
+## MCP Server Categories
+
+The ecosystem organizes into seven functional categories. Each solves a distinct problem; combining servers from different categories creates powerful compound workflows.
+
+<CardGroup cols={2}>
+  <Card title="Browser Automation" icon="globe">
+    Test, verify, and extract data from web pages. Key servers: Playwright MCP (Microsoft), Browserbase MCP, Chrome DevTools MCP.
+  </Card>
+  <Card title="DevOps & Infrastructure" icon="server">
+    Manage clusters and deployments in natural language. Key servers: Kubernetes MCP (Red Hat), Vercel MCP.
+  </Card>
+  <Card title="Security & Code Analysis" icon="shield">
+    Scan for vulnerabilities as code is generated. Key server: Semgrep MCP (SAST, secrets, supply chain).
+  </Card>
+  <Card title="Code Search & Analysis" icon="magnifying-glass">
+    Find code by intent rather than exact pattern. Key server: Grepai MCP (semantic search + call graphs, fully local).
+  </Card>
+  <Card title="Documentation & Knowledge" icon="book">
+    Eliminate API hallucination with real-time library docs. Key server: Context7 MCP (500+ libraries).
+  </Card>
+  <Card title="Project Management" icon="list-check">
+    Close the loop between coding and tracking. Key server: Linear MCP (GraphQL, issues, cycles).
+  </Card>
+</CardGroup>
+
+## Community-Vetted Servers
+
+All servers below have been evaluated against a systematic framework. Only servers scoring above a minimum threshold are included.
+
+### Evaluation Framework
+
+| Criterion | Threshold | Rationale |
+|-----------|-----------|-----------|
+| GitHub Stars | ≥50 | Minimum community validation |
+| Recent Release | &lt;3 months | Active maintenance |
+| Documentation | README + examples + config | Reduces adoption friction |
+| Tests/CI | Automated | Ensures stability |
+| Use Case | Not covered by official servers | Avoids redundancy |
+| License | OSS required | Auditability |
+
+Quality scores are calculated across five dimensions — Maintenance, Documentation, Tests, Performance, and Adoption — each out of 10, normalized to a final score out of 10.
+
+### Browser Automation
+
+#### Playwright MCP (Microsoft) — 8.8/10
+
+Official Microsoft server for browser automation optimized for LLMs. Uses accessibility trees instead of screenshots, which significantly reduces token usage compared to vision-based approaches.
+
+**Use case**: AI coding agents verify their work in browsers — E2E testing, bug verification, web scraping.
+
+```json
+{
+  "mcpServers": {
+    "playwright": {
+      "command": "npx",
+      "args": ["--yes", "@microsoft/playwright-mcp"]
+    }
+  }
+}
+```
+
+**Alternatives comparison**
+
+| Server | Advantage | Disadvantage |
+|--------|-----------|--------------|
+| **Playwright MCP** | Accessibility trees, LLM-native | No vision model support |
+| Browserbase MCP | Cloud-based, stealth mode | API costs, ~500ms latency |
+| Puppeteer MCP | Lightweight, JS-only | Less structured data |
+
+#### Browserbase MCP — 7.6/10
+
+Cloud browser automation with Stagehand AI agent for autonomous task execution. Best suited for complex web interactions requiring stealth mode, proxy support, or high-value data extraction.
+
+**Cost**: Freemium, approximately $0.10/session.
+
+### DevOps & Infrastructure
+
+#### Kubernetes MCP (Red Hat) — 8.4/10
+
+Official Containers Community server (Red Hat-backed) for Kubernetes and OpenShift management using natural language — "kubectl in natural language."
+
+```json
+{
+  "mcpServers": {
+    "kubernetes": {
+      "command": "docker",
+      "args": [
+        "run", "-i", "--rm",
+        "--mount", "type=bind,src=/home/user/.kube/config,dst=/home/mcp/.kube/config",
+        "ghcr.io/containers/kubernetes-mcp-server"
+      ]
+    }
+  }
+}
+```
+
+<Warning>
+  Use a ServiceAccount with scoped RBAC in production rather than your personal kubeconfig. The Kubernetes MCP server enforces RBAC and kubeconfig auth, but the blast radius of a misconfigured session can be large.
+</Warning>
+
+#### Vercel MCP — 7.6/10
+
+Manage Vercel deployments, projects, environment variables, domains, and teams. Enables a full CI/CD loop — generate Next.js code, configure the project, trigger deployment — without leaving the IDE.
+
+<Note>
+  Vercel ships an official MCP server as well. The community version listed here offers more comprehensive API coverage. Evaluate both against your deployment needs.
+</Note>
+
+### Security & Code Analysis
+
+#### Semgrep MCP — 9.0/10
+
+Official Semgrep server for SAST, secrets detection, and supply chain analysis. The highest-scoring community server in this guide.
+
+**Use case**: Claude Code generates code; Semgrep automatically scans for security issues and proposes fixes — "secure by default."
+
+```bash
+# Recommended one-liner installation
+claude mcp add semgrep -- uvx semgrep-mcp
+```
+
+**Example**: Semgrep catches a SQL injection vulnerability in generated code:
+
+```python
+# Flagged code
+def search(query):
+    return db.execute(f"SELECT * FROM users WHERE name = '{query}'")
+
+# Semgrep result: [VULNERABLE] SQL injection at line 2.
+# Fix: use parameterized query
+def search(query):
+    return db.execute("SELECT * FROM users WHERE name = ?", [query])
+```
+
+**Language coverage**: Python, JS/TS, Java, Go, C#, Rust, PHP, and more. Enterprise standard used by 5,000+ companies.
+
+### Code Search & Analysis
+
+#### Grepai MCP — 7.8/10
+
+Semantic code search and call graph analysis via local Ollama embeddings. Searches by intent ("payment flow", "auth logic") rather than exact patterns, and traces function call relationships. Fully private — no data leaves your machine.
+
+```bash
+# Install Ollama and the embedding model
+brew install ollama
+ollama pull nomic-embed-text
+
+# Initialize and index your project
+cd /path/to/project
+grepai init
+grepai index
+
+# Add to Claude Code
+claude mcp add grepai -- grepai mcp
+```
+
+**Token efficiency comparison**
+
+| Workflow | Tokens |
+|----------|--------|
+| Grep + Read files (brute force) | ~15K |
+| Grepai search + trace | ~4K |
+| Grepai alone (no follow-up reads) | ~2–3K |
+
+**Alternatives**: Native Grep for exact pattern matching; GitHub Code Search for cloud-based cross-repo search (no call graphs).
+
+### Documentation & Knowledge
+
+#### Context7 MCP — 8.2/10
+
+Official Upstash server providing real-time library documentation for 500+ libraries. Eliminates API hallucination by giving Claude up-to-date docs and examples at the moment of code generation.
+
+```bash
+# Local installation
+claude mcp add context7 -- npx -y @upstash/context7-mcp --api-key YOUR_API_KEY
+
+# Remote/HTTP transport
+claude mcp add --transport http \
+  --header "CONTEXT7_API_KEY: YOUR_API_KEY" \
+  context7 https://mcp.context7.com/mcp
+```
+
+### Project Management
+
+#### Linear MCP — 7.6/10
+
+GraphQL-based integration for Linear's project management platform. Enables Claude Code to automatically create tickets, update status, and link issues — closing the loop between development and tracking.
+
+```bash
+claude mcp add linear -- npx -y mcp-linear --api-key YOUR_LINEAR_API_KEY
+```
+
+### Orchestration
+
+#### MCP-Compose — 7.4/10
+
+Manages multiple MCP servers Docker Compose-style with declarative YAML configuration. Useful when running five or more MCP servers simultaneously.
+
+```yaml
+# mcp-compose.yaml
+version: "1.0"
+mcpServers:
+  filesystem:
+    command: npx
+    args: ["@modelcontextprotocol/server-filesystem", "/tmp"]
+    transport: stdio
+
+  memory:
+    command: npx
+    args: ["@modelcontextprotocol/server-memory"]
+    transport: stdio
+
+proxy:
+  port: 3000
+  listen: "127.0.0.1"
+```
+
+## Ecosystem Evolution
+
+The MCP ecosystem is maturing rapidly. Key developments as of early 2026:
+
+<Steps>
+  <Step title="Linux Foundation Standardization">
+    MCP became an official standard via the **Agentic AI Foundation** under Linux Foundation governance, providing long-term stability guarantees for enterprise adoption.
+  </Step>
+  <Step title="Advanced MCP Tool Use">
+    Anthropic deployed optimizations for MCP context management: deferred tool loading (on-demand rather than upfront) and search-based tool discovery for large tool sets.
+  </Step>
+  <Step title="MCPB Bundle Format">
+    A standardized bundle format for one-click MCP server installation replaces runtime dependency management, enabling deterministic installations with no setup friction.
+  </Step>
+  <Step title="IDE Integration">
+    Visual Studio 2026 natively integrates Azure MCP Server, GitHub Copilot Chat, and MCP clients — marking mainstream IDE adoption of the protocol.
+  </Step>
+</Steps>
+
+## How to Evaluate and Vet New MCP Servers
+
+<Warning>
+  The guide's threat database tracks **655 malicious skills** catalogued in the wild, including Unicode injection, hidden instructions, and auto-execute patterns. MCP servers have read/write access to your codebase — treat them with the same discipline as a third-party dependency with shell access.
+</Warning>
+
+Before adding any new MCP server to your configuration, apply this checklist:
+
+<Steps>
+  <Step title="Provenance check">
+    GitHub organization is verified, 50+ stars minimum, active maintenance (release within 3 months). Prefer official organization accounts over personal repositories for production use.
+  </Step>
+  <Step title="Code review">
+    Minimal requested privileges, no obfuscation, open-source license. Check that the server doesn't request filesystem access beyond its stated purpose.
+  </Step>
+  <Step title="Permissions audit">
+    Whitelist-only filesystem paths, network restrictions applied. Review every environment variable the server requests — API keys should be scoped to the minimum required permissions.
+  </Step>
+  <Step title="Sandbox test">
+    Run in an isolated Docker sandbox first. Monitor all tool calls during your first session to verify the server does what it claims and nothing more.
+  </Step>
+  <Step title="Ongoing monitoring">
+    Enable session logs and error tracking. Re-evaluate servers after major version bumps — a server that passed review at v1.0 may add new capabilities at v2.0.
+  </Step>
+</Steps>
+
+For the full MCP vetting workflow with detailed checklists, see the Security Hardening guide.
+
+## The Guide's Own MCP Server
+
+This guide ships its own MCP server, queryable from any Claude Code session without cloning the repository:
+
+```json
+{
+  "mcpServers": {
+    "claude-code-guide": {
+      "type": "stdio",
+      "command": "npx",
+      "args": ["-y", "claude-code-ultimate-guide-mcp"]
+    }
+  }
+}
+```
+
+17 tools including `search_guide`, `read_section`, `get_cheatsheet`, `get_threat`, `list_threats`, and the official Anthropic docs tracker (`init_official_docs`, `diff_official_docs`, `search_official_docs`). Plus 13 slash commands via `/ccguide:*`.
+
+## Production Deployment Checklist
+
+- [ ] API keys stored in `.env`, not in config files
+- [ ] RBAC/permissions reviewed (especially Kubernetes, Semgrep)
+- [ ] Rate limits understood (Linear GraphQL complexity, Vercel API)
+- [ ] Fallback mechanisms implemented for API downtime
+- [ ] Monitoring and logging enabled for all MCP servers
+
+**Recommended starter stack**
+
+| Priority | Server | Purpose |
+|----------|--------|---------|
+| Must-have | Playwright MCP | E2E testing and browser verification |
+| Must-have | Semgrep MCP | Security-first code generation |
+| Important | Context7 MCP | API reference accuracy |
+| DevOps | Kubernetes MCP | Cluster management |
+| Optional | Linear MCP | Issue tracking integration |
+| Complex setups | MCP-Compose | Multi-server orchestration |
+
+<CardGroup cols={3}>
+  <Card
+    title="Security Hardening"
+    icon="shield-halved"
+    href="/security/security-hardening"
+  >
+    Full MCP vetting workflow, threat database, and injection defense patterns.
+  </Card>
+  <Card
+    title="MCP Server Overview"
+    icon="plug"
+    href="/mcp-server/overview"
+  >
+    The guide's own MCP server — 17 tools for querying this guide from any session.
+  </Card>
+  <Card
+    title="MCP Workflows"
+    icon="sitemap"
+    href="/workflows/mcp-servers"
+  >
+    Step-by-step workflow guides for common MCP server combinations.
+  </Card>
+</CardGroup>

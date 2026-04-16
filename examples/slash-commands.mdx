@@ -1,0 +1,204 @@
+---
+title: "Slash Command Templates for Workflow Automation"
+description: "32 ready-to-use slash commands for commits, PRs, security audits, git worktrees, code review, and more — drop them into .claude/commands/."
+---
+
+Slash commands are Markdown files that define reusable workflows you can invoke with `/command-name` in a Claude Code session. They encode complex, multi-step processes — like creating a well-structured PR with scope analysis, or running a full OWASP security audit — into a single, repeatable command. The 32 templates here cover the most common development workflows out of the box.
+
+## Full command list
+
+<AccordionGroup>
+  <Accordion title="Git and PR workflow (8 commands)">
+
+| Command | Trigger | Purpose |
+|---------|---------|---------|
+| `commit.md` | `/commit` | Generate a conventional commit message for staged changes |
+| `pr.md` | `/pr` | Analyze changes, detect scope issues, and create a structured PR |
+| `review-pr.md` | `/review-pr` | PR review workflow with inline comments |
+| `release-notes.md` | `/release-notes` | Generate release notes in three formats |
+| `git-worktree.md` | `/git-worktree` | Set up an isolated git worktree for parallel work |
+| `git-worktree-status.md` | `/git-worktree-status` | Check background verification tasks in a worktree |
+| `git-worktree-remove.md` | `/git-worktree-remove` | Safe worktree removal with merge checks |
+| `git-worktree-clean.md` | `/git-worktree-clean` | Batch cleanup of stale worktrees |
+
+  </Accordion>
+
+  <Accordion title="Code quality and review (6 commands)">
+
+| Command | Trigger | Purpose |
+|---------|---------|---------|
+| `generate-tests.md` | `/generate-tests` | Test generation for existing code |
+| `validate-changes.md` | `/validate-changes` | LLM-as-a-Judge pre-commit validation |
+| `refactor.md` | `/refactor` | SOLID-based code improvements |
+| `optimize.md` | `/optimize` | Performance analysis and optimization roadmap |
+| `audit-codebase.md` | `/audit-codebase` | Codebase health audit scoring across 7 categories |
+| `sonarqube.md` | `/sonarqube` | Analyze SonarCloud quality issues for open PRs |
+
+  </Accordion>
+
+  <Accordion title="Security (4 commands)">
+
+| Command | Trigger | Purpose |
+|---------|---------|---------|
+| `security.md` | `/security` | Quick OWASP security audit |
+| `security-check.md` | `/security-check` | Config scan vs known threats (~30 seconds) |
+| `security-audit.md` | `/security-audit` | Full 6-phase audit with score out of 100 |
+| `update-threat-db.md` | `/update-threat-db` | Research and update threat intelligence database |
+
+  </Accordion>
+
+  <Accordion title="Planning and execution (6 commands)">
+
+| Command | Trigger | Purpose |
+|---------|---------|---------|
+| `plan-start.md` | `/plan-start` | 5-phase planning: PRD analysis, design review, technical decisions, research team, metrics |
+| `plan-validate.md` | `/plan-validate` | 2-layer plan validation with specialist agents and auto-fix |
+| `plan-execute.md` | `/plan-execute` | Execute a validated plan with worktree isolation and parallel agents |
+| `review-plan.md` | `/review-plan` | Structured plan review across 4 axes before writing code |
+| `ship.md` | `/ship` | Pre-deploy checklist |
+| `diagnose.md` | `/diagnose` | Interactive troubleshooting assistant (French/English) |
+
+  </Accordion>
+
+  <Accordion title="Utilities and learning (8 commands)">
+
+| Command | Trigger | Purpose |
+|---------|---------|---------|
+| `explain.md` | `/explain` | Code explanations at three depth levels |
+| `catchup.md` | `/catchup` | Restore context after `/clear` |
+| `sandbox-status.md` | `/sandbox-status` | Sandbox isolation status check |
+| `audit-agents-skills.md` | `/audit-agents-skills` | Quality audit for `.claude/` configuration |
+| `check-cache-bugs.md` | `/check-cache-bugs` | Audit for CC#40524 cache bugs that can silently 10–20× API costs |
+| `learn/quiz.md` | `/learn:quiz` | Self-testing for learning concepts |
+| `learn/teach.md` | `/learn:teach` | Step-by-step concept explanations |
+| `learn/alternatives.md` | `/learn:alternatives` | Compare different approaches |
+
+  </Accordion>
+</AccordionGroup>
+
+## Example: the `/commit` command
+
+The `commit.md` command analyzes staged changes and generates a conventional commit message. Here is the complete template:
+
+```markdown
+---
+name: commit
+description: "Generate a conventional commit message for staged changes"
+argument-hint: "[--amend] [message]"
+---
+
+# Conventional Commit
+
+Generate a conventional commit message for staged changes.
+
+## Instructions
+
+1. Run `git diff --cached` to see staged changes
+2. Analyze the nature of changes
+3. Generate a commit message following the format below
+
+## Commit Format
+
+<type>(<scope>): <subject>
+
+[optional body]
+
+[optional footer]
+
+### Types
+- `feat`: New feature
+- `fix`: Bug fix
+- `docs`: Documentation only
+- `style`: Formatting, missing semicolons, etc.
+- `refactor`: Code change that neither fixes nor adds feature
+- `perf`: Performance improvement
+- `test`: Adding missing tests
+- `chore`: Maintenance tasks
+
+### Rules
+- Subject: imperative mood, no period, max 50 chars
+- Body: explain WHAT and WHY, not HOW
+- Footer: breaking changes, issue references
+
+$ARGUMENTS
+```
+
+The `$ARGUMENTS` placeholder at the end is replaced with whatever you type after the command name: `/commit --amend` or `/commit fix the login bug`.
+
+## Example: the `/pr` command
+
+The `/pr` command goes further — it calculates a complexity score, detects scope issues, and suggests splitting large PRs before creating them. The complexity scoring works as follows:
+
+```
+Code files (*.ts, *.tsx)   × 2
+Test files (*.test.ts)     × 0.5
+Config files (*.json)      × 1
+Distinct src/ directories  × 3
+Number of commits          × 1
+
+Thresholds:
+  0–15  ✅ Normal
+ 16–25  ⚠️ Large
+ 26+   🔴 Split recommended
+```
+
+When a split is recommended, the command outputs cherry-pick commands so you can create separate focused PRs without manual rebasing.
+
+## How slash commands work
+
+When you type `/commit` in Claude Code, Claude reads the corresponding `.md` file from `.claude/commands/commit.md` (or `~/.claude/commands/`) and follows its instructions in the current session context. The command has access to all tools Claude normally has unless restricted.
+
+Commands can accept arguments via `$ARGUMENTS`:
+
+```
+/pr --base main --draft
+/commit fix the auth regression
+/explain --depth=3 src/auth/session.ts
+```
+
+## How to install command templates
+
+<Steps>
+  <Step title="Create the commands directory">
+    ```bash
+    mkdir -p .claude/commands
+    ```
+  </Step>
+  <Step title="Copy the templates you want">
+    ```bash
+    cp commit.md .claude/commands/
+    cp pr.md .claude/commands/
+    cp security-audit.md .claude/commands/
+    ```
+  </Step>
+  <Step title="Use the command">
+    In your Claude Code session, type `/` followed by the command name:
+
+    ```
+    /commit
+    /pr --base develop
+    /security-audit
+    ```
+  </Step>
+</Steps>
+
+<Note>
+Commands in `.claude/commands/` are project-scoped. Commands in `~/.claude/commands/` are available globally. For nested commands like `learn/quiz.md`, the trigger becomes `/learn:quiz`.
+</Note>
+
+## Security commands in detail
+
+The four security commands form a layered defense:
+
+| Command | Time | Depth |
+|---------|------|-------|
+| `/security` | ~15s | Quick OWASP Top 10 scan |
+| `/security-check` | ~30s | Config scan vs known threat database |
+| `/security-audit` | 2–5min | Full 6-phase audit with posture score /100 |
+| `/update-threat-db` | 5–10min | Research current threats and update local database |
+
+Run `/security-check` on every PR. Run `/security-audit` before major releases or when onboarding a new codebase. Run `/update-threat-db` periodically to keep the threat intelligence current.
+
+<Warning>
+The `/audit-agents-skills` command audits the quality of your `.claude/` configuration files — agents, skills, and commands. Run it after making significant changes to your Claude Code setup to catch misconfigured tools or conflicting instructions.
+</Warning>

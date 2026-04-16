@@ -1,0 +1,258 @@
+---
+title: "Docker Sandbox Isolation for Untrusted MCP Servers"
+description: "Docker sandbox setup, cloud sandbox alternatives, isolation levels and trade-offs, and when to use sandboxing versus trust-based vetting for Claude Code."
+---
+
+Claude Code's permission system is designed for interactive use: it asks before taking potentially dangerous actions. But autonomous workflows — CI/CD pipelines, unattended refactors, long-running agent tasks — require a different approach. When you need Claude to run freely without constant approval prompts, the permission system becomes a bottleneck. The answer is not to remove safety measures but to relocate the security boundary: let the agent run freely inside an isolated environment where the blast radius of any mistake or compromise is contained.
+
+<Note>
+Sandbox isolation and trust-based vetting are complementary, not alternatives. Sandboxing limits the damage if something goes wrong. Vetting (see [Security Hardening](/security/security-hardening)) prevents known-bad actors from entering your environment at all. Use both.
+</Note>
+
+## Why isolation matters for MCP servers
+
+MCP servers are external processes that run alongside Claude Code with access to your filesystem, network, and credentials. A compromised MCP server — through a rug pull, supply chain attack, or CVE — can execute arbitrary code at your privilege level. Isolation limits this in two ways:
+
+1. **Filesystem containment**: The agent can only access the mounted project workspace, not your home directory, SSH keys, or AWS credentials
+2. **Network containment**: Outbound connections are policy-controlled, blocking exfiltration to attacker-controlled endpoints
+
+The production-safety concern is equally important: an autonomous agent running `--dangerously-skip-permissions` can `rm -rf`, `DROP TABLE`, or `git push --force` without asking. Inside a sandbox, these actions affect only the isolated workspace, not your host machine.
+
+## Choosing a sandbox strategy
+
+| Solution | Isolation level | Where it runs | Best for |
+|---|---|---|---|
+| Docker Sandboxes | microVM (hypervisor) | Local | Maximum security, Docker-in-Docker |
+| Native CC sandbox | Process (Seatbelt/bubblewrap) | Local | Lightweight daily development |
+| Fly.io Sprites | Firecracker microVM | Cloud | API-driven agent workflows |
+| E2B | Firecracker microVM | Cloud | Multi-framework AI apps |
+| Vercel Sandboxes | Firecracker microVM | Cloud | Next.js and Vercel ecosystem |
+| Cloudflare Sandbox SDK | Container | Cloud | Workers-based serverless |
+
+## Setting up a Docker sandbox
+
+Docker Sandboxes (Docker Desktop 4.58+) run Claude Code in microVM-based isolation on your local machine. Each sandbox gets its own private Docker daemon and filesystem — isolated from the host Docker daemon and from other sandboxes.
+
+<Steps>
+  <Step title="Install Docker Desktop 4.58 or later">
+    Docker Sandboxes require Docker Desktop 4.58+ on macOS or Windows. Linux uses a legacy container-based sandbox (Docker Desktop 4.57+), which provides container isolation rather than microVM isolation.
+
+    Verify your version: `docker --version`
+  </Step>
+  <Step title="Create a sandbox with your project">
+    ```bash
+    docker sandbox run claude ~/my-project
+    ```
+
+    The sandbox mounts your project at the same absolute path inside the microVM. Changes inside the sandbox propagate to your host directory automatically.
+  </Step>
+  <Step title="Configure network policies (recommended)">
+    By default, sandboxes block private network ranges but allow general internet access. For security-sensitive workflows, switch to denylist mode:
+
+    ```bash
+    docker sandbox network proxy my-sandbox \
+      --policy deny \
+      --allow-host api.anthropic.com \
+      --allow-host "*.npmjs.org" \
+      --allow-host "*.pypi.org" \
+      --allow-host github.com
+    ```
+
+    This blocks all outbound traffic except the listed hosts, preventing exfiltration even if Claude or an MCP server is compromised.
+  </Step>
+  <Step title="Run Claude autonomously inside the sandbox">
+    Inside a Docker Sandbox, `--dangerously-skip-permissions` is safe — the sandbox is the security boundary:
+
+    ```bash
+    docker sandbox run my-sandbox -- --dangerously-skip-permissions \
+      "Refactor the auth module to use JWT. Run all tests before finishing."
+    ```
+
+    For headless workflows, pass your API key via environment: set `ANTHROPIC_API_KEY` in `~/.bashrc` or `~/.zshrc`. The sandbox daemon reads from these files, not the current shell session.
+  </Step>
+  <Step title="Review changes before committing">
+    The sandbox workspace syncs with your host directory, so you can review the diff normally:
+
+    ```bash
+    cd ~/my-project && git diff
+    ```
+
+    Always review diffs before committing sandbox-generated code. Sandbox isolation protects the host, not code quality.
+  </Step>
+</Steps>
+
+### Docker sandbox architecture
+
+```
+┌──────────────────────────────────────────────────────────┐
+│                     HOST MACHINE                          │
+│                                                          │
+│  ┌────────────────────────────────────────────────────┐  │
+│  │              DOCKER SANDBOX (microVM)               │  │
+│  │                                                    │  │
+│  │  Claude Code (--dangerously-skip-permissions)      │  │
+│  │  Private Docker daemon (isolated from host)        │  │
+│  │  Workspace: ~/my-project (synced with host)        │  │
+│  │                                                    │  │
+│  │  Base: Ubuntu, Node.js, Python 3, Go, Git,        │  │
+│  │        Docker CLI, GitHub CLI, ripgrep, jq         │  │
+│  │  User: non-root 'agent' with sudo                 │  │
+│  └────────────────────────────────────────────────────┘  │
+│                                                          │
+│  Host Docker daemon: NOT accessible from sandbox          │
+│  Host filesystem: NOT accessible (except workspace)       │
+└──────────────────────────────────────────────────────────┘
+```
+
+### Custom sandbox templates for teams
+
+For reproducible team environments with project-specific tooling:
+
+```dockerfile
+FROM docker/sandbox-templates:claude-code
+
+USER root
+
+RUN apt-get update && apt-get install -y \
+    postgresql-client \
+    redis-tools
+
+RUN npm install -g pnpm turbo
+
+USER agent
+```
+
+```bash
+docker build -t my-team-sandbox:v1 .
+docker sandbox create my-sandbox \
+  --template my-team-sandbox:v1 \
+  --load-local-template ~/my-project
+```
+
+## Native Claude Code sandbox
+
+Claude Code includes built-in process-level sandboxing using OS-level primitives, available since v2.1.0. No Docker required.
+
+```bash
+# Enable sandboxing (interactive menu)
+/sandbox
+
+# Linux/WSL2: install prerequisites first
+sudo apt-get install bubblewrap socat  # Ubuntu/Debian
+```
+
+**macOS**: Uses Seatbelt (TrustedBSD Mandatory Access Control) — built-in, kernel-level system call filtering.
+
+**Linux/WSL2**: Uses bubblewrap (Linux namespaces + seccomp) — creates an isolated namespace per command.
+
+<Warning>
+The native sandbox shares the host kernel, making it vulnerable to kernel exploits. It also has documented escape vectors including domain fronting via CDN bypass and overly broad filesystem write permissions. For untrusted code or MCP servers from unvetted sources, use Docker Sandboxes (microVM isolation with separate kernel).
+</Warning>
+
+### Native vs Docker: choosing the right tool
+
+| Aspect | Native sandbox | Docker Sandboxes |
+|---|---|---|
+| Isolation level | Process (Seatbelt/bubblewrap) | microVM (hypervisor) |
+| Kernel | Shared with host | Separate kernel per sandbox |
+| Setup | 0 deps (macOS), 2 packages (Linux) | Docker Desktop 4.58+ |
+| Overhead | ~1-3% CPU | ~5-10% CPU, +200MB RAM |
+| Docker-in-Docker | Not supported | Private Docker daemon |
+| Best for | Daily dev with trusted code | Untrusted code, CI/CD |
+
+## Cloud sandbox alternatives
+
+For CI/CD pipelines and API-driven agent workflows, cloud sandboxes remove the Docker Desktop dependency and run at scale:
+
+<AccordionGroup>
+  <Accordion title="Fly.io Sprites">
+    Hardware-isolated Firecracker microVMs with persistent filesystems. Checkpoint and restore in ~300ms. Individual HTTP URLs per Sprite, auto-activation on request with cold-start under 1 second. Up to 8 CPUs and 16GB RAM per Sprite.
+
+    Pricing: pay-per-use ($0.07/CPU-hour, $0.04/GB-hour), $30 trial credits.
+  </Accordion>
+  <Accordion title="E2B">
+    Open-source sandbox platform with ~150ms cold boot and under 25ms standby resume. Supports custom images up to 10GB. LLM-agnostic: works with Claude, GPT-4, Gemini, and Ollama. Available as cloud-hosted, BYOC (AWS/GCP/Azure), or self-hosted on-premises.
+
+    Free tier: $100 credits, 1-hour max session. Pro from $150/month with 24-hour max sessions.
+
+    Example CI/CD integration:
+
+    ```yaml
+    jobs:
+      agent-task:
+        runs-on: ubuntu-latest
+        steps:
+          - uses: actions/checkout@v4
+          - name: Run Claude in E2B sandbox
+            uses: e2b-dev/e2b-github-action@v1
+            with:
+              api-key: ${{ secrets.E2B_API_KEY }}
+              command: |
+                claude --dangerously-skip-permissions \
+                  -p "Run the full test suite and fix any failures"
+    ```
+  </Accordion>
+  <Accordion title="Vercel Sandboxes">
+    Ephemeral Linux microVMs, generally available since January 2026. Sub-second initialization, automatic termination on task completion. Timeout options: 5 minutes (default), 45 minutes (Hobby), 5 hours (Pro/Enterprise). Integrates with Claude's Agent SDK.
+  </Accordion>
+  <Accordion title="Cloudflare Sandbox SDK">
+    Secure code execution in containers on Cloudflare's Workers platform. Supports Python, JavaScript/TypeScript, and shell commands. R2 bucket mounting for filesystem persistence. Requires Workers Paid plan.
+  </Accordion>
+</AccordionGroup>
+
+## Isolation levels and trade-offs
+
+| Criterion | Docker Sandboxes | Native CC | Cloud sandboxes |
+|---|---|---|---|
+| Kernel isolation | Separate kernel | Shared kernel | Separate kernel |
+| Runs locally | Yes | Yes | No |
+| Docker-in-Docker | Yes | No | Depends |
+| Network control | Allow/deny lists | SOCKS5 proxy | Varies |
+| Overhead | Moderate | Minimal | Cloud |
+| Free tier | Docker Desktop | Free | Varies |
+
+**Use Docker Sandboxes when**: running untrusted code, testing AI-generated scripts, running sensitive CI/CD workloads, or needing Docker-in-Docker for the agent's tasks.
+
+**Use native sandbox when**: doing daily development with trusted teammates, running lightweight dev tasks, or on systems where Docker Desktop is unavailable.
+
+**Use cloud sandboxes when**: running CI/CD pipelines at scale, building API-driven agent workflows, or needing pay-per-use economics without local infrastructure.
+
+## Production safety rules
+
+Sandbox isolation is the technical boundary, but production-safety conventions are the operational boundary. The `production-safety.md` guide documents six non-negotiable rules for production teams, implemented through a combination of `permissions.deny`, `CLAUDE.md` instructions, and git hooks:
+
+1. **Port stability** — never change backend/frontend ports without explicit team permission (breaks Docker Compose, CI/CD, and team local environments)
+2. **Database safety** — always backup before destructive operations (`DELETE`, `DROP TABLE`, `TRUNCATE`, `ALTER...DROP`)
+3. **Feature completeness** — never ship half-implemented features; if you start, you finish to working state
+4. **Infrastructure lock** — Docker Compose, Terraform, Kubernetes, and CI/CD configs require explicit approval to modify
+5. **Dependency safety** — no new dependencies without team approval
+6. **Pattern following** — conform to existing codebase conventions before implementing
+
+For production-safety hook implementations and `CLAUDE.md` templates, see the source at `guide/security/production-safety.md` in the repository.
+
+## Anti-patterns to avoid
+
+| Anti-pattern | Why it is dangerous | What to do instead |
+|---|---|---|
+| `--dangerously-skip-permissions` without sandbox | Agent has unrestricted access to host filesystem, network, and Docker | Use a sandbox as the security boundary |
+| Assuming containers equal VMs | Containers share the host kernel — a container escape exposes the host | Use microVM-based solutions for strong isolation |
+| Mounting the entire filesystem | Defeats isolation; agent can access credentials and SSH keys | Mount only the project workspace directory |
+| Allowlisting `*` in network policies | Agent can exfiltrate data to any endpoint | Use denylist mode with explicit allowances |
+| Skipping `git diff` review after sandbox run | Autonomous agent may have made unintended changes | Always review diffs before committing |
+
+## See also
+
+<CardGroup cols={2}>
+  <Card title="Security Hardening" icon="shield" href="/security/security-hardening">
+    MCP vetting, injection defense, and hook-based hardening — the complement to sandbox isolation.
+  </Card>
+  <Card title="Threat Database" icon="database" href="/security/threat-database">
+    CVE-mapped vulnerabilities in MCP servers, including sandbox escape CVEs.
+  </Card>
+  <Card title="Data Privacy" icon="lock" href="/security/data-privacy">
+    What data Claude Code sends to Anthropic and how sandbox isolation affects that data flow.
+  </Card>
+  <Card title="MCP Servers" icon="server" href="/workflows/mcp-servers">
+    Configuring MCP servers with appropriate permissions and network scope.
+  </Card>
+</CardGroup>

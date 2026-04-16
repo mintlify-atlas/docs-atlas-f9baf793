@@ -1,0 +1,176 @@
+---
+title: "Claude Code Cheat Sheet: Daily Essentials"
+description: "The printable one-page daily reference for Claude Code — context thresholds, essential commands, keyboard shortcuts, golden rules, and quick decision tree."
+---
+
+This page is the printable daily reference from the Ultimate Guide. It distills the most important patterns into a single page you can keep open in a tab, print and pin above your desk, or query via the [MCP server](/mcp-server/overview) from any Claude session. Everything here is immediately actionable — no theory, no explanation, just the essentials you reach for every day.
+
+<Tip>
+  Print this page or bookmark it. Run `get_cheatsheet` via the MCP server to pull it directly into any Claude Code session without leaving the terminal.
+</Tip>
+
+## Context management
+
+Context management is the most critical operational skill in Claude Code. Behavior degrades measurably as the context window fills — not gradually, but in thresholds.
+
+| Context % | Status | Action |
+|-----------|--------|--------|
+| 0–50% | Green | Work freely |
+| 50–70% | Yellow | Be selective with file references |
+| 70–90% | Orange | Run `/compact` now — do not wait |
+| 90%+ | Red | Run `/clear` — required |
+
+Watch the `Ctx(u):` percentage in the status line. At 70%, Claude starts losing precision. At 85%, hallucinations increase. At 90%+, responses become erratic.
+
+**Recovery by symptom:**
+
+| Sign | Action |
+|------|--------|
+| Short or incomplete responses | `/compact` |
+| Claude forgetting earlier context | `/clear` |
+| Context above 70% | `/compact` immediately |
+| Task complete, starting new one | `/clear` |
+
+## Essential commands
+
+| Command | Action |
+|---------|--------|
+| `/status` | Session state + context usage percentage |
+| `/compact` | Summarize and free context |
+| `/clear` | Fresh conversation start |
+| `/plan` | Enter plan mode — read-only, no changes |
+| `/execute` | Exit plan mode and apply changes |
+| `/model` | Switch model (sonnet / opus / opusplan) |
+| `/insights` | Usage analytics and optimization report |
+| `/help` | Show all available commands |
+| `/debug` | Systematic troubleshooting |
+| `/mcp` | Check MCP server status |
+| `/exit` | Quit (or `Ctrl+D`) |
+
+## Keyboard shortcuts
+
+| Shortcut | Action |
+|----------|--------|
+| `Shift+Tab` | Cycle permission modes |
+| `Esc` × 2 | Rewind — undo last change |
+| `Ctrl+C` | Interrupt current operation |
+| `Ctrl+R` | Search command history |
+| `Ctrl+L` | Clear screen (keeps context) |
+| `Tab` | Autocomplete |
+| `Shift+Enter` | New line in input |
+| `Alt+T` | Toggle thinking on/off |
+| `Ctrl+D` | Exit |
+
+## Permission modes
+
+| Mode | File editing | Command execution |
+|------|-------------|------------------|
+| Default | Asks per change | Asks per command |
+| acceptEdits | Auto-accepts | Asks per command |
+| Plan mode | Disabled | Disabled |
+| dontAsk | Only if in allow rules | Only if in allow rules |
+| bypassPermissions | Auto-accepts | Auto-accepts (CI/CD only) |
+
+Use `Shift+Tab` to cycle between modes.
+
+## File references and CLI flags
+
+```
+@path/to/file.ts    Reference a file in your prompt
+@agent-name         Call a custom agent
+!shell-command      Run a shell command inline
+```
+
+**Most-used CLI flags:**
+
+| Flag | Usage |
+|------|-------|
+| `-p "query"` | Non-interactive / CI mode |
+| `-c` | Continue last session |
+| `-r <id>` | Resume specific session |
+| `--model sonnet` | Set model for session |
+| `--add-dir ../lib` | Allow access outside CWD |
+| `--permission-mode plan` | Start in plan mode |
+
+## Quick prompting formula
+
+Structure requests with these four elements for consistently better output:
+
+```
+WHAT:   [Concrete deliverable]
+WHERE:  [File paths with @references]
+HOW:    [Constraints and approach]
+VERIFY: [Success criteria]
+```
+
+**Example:**
+
+```
+Add input validation to the login form.
+WHERE:  @src/components/LoginForm.tsx
+HOW:    Use Zod schema, show inline errors
+VERIFY: Empty email shows error, invalid format shows error
+```
+
+## The 5 golden rules
+
+| # | Rule | Key metric | Action |
+|---|------|------------|--------|
+| 1 | **Verify trust before accepting** | AI generates 1.75× more logic errors | Test everything — peer review in teams |
+| 2 | **Vet MCPs before installing** | 24 CVEs, 655 malicious skills tracked | Run the 5-min audit checklist |
+| 3 | **Manage context actively** | 70% = precision loss, 90%+ = erratic | `/compact` at 70%, `/clear` at 90%+ |
+| 4 | **Start simple, scale smart** | 2-week test period before adding complexity | Phase 1→4 progressive adoption |
+| 5 | **Use methodologies with AI** | AI amplifies bad code as fast as good | TDD for logic, SDD for architecture, BDD for features |
+
+<Warning>
+  Never approve MCP servers from unknown sources. MCP servers can read and write your codebase. Before adding any server, check: GitHub verified, 100+ stars, active maintenance, open-source, minimal permissions. See the [MCP vetting workflow](/security/security-hardening).
+</Warning>
+
+## Quick decision tree
+
+```
+Simple task           → Just ask Claude
+Complex task          → Use /plan first
+Risky change          → Plan mode, then review carefully
+Repeating task        → Create an agent or command
+Context above 70%     → /compact now
+Context above 90%     → /clear required
+Need live docs        → Context7 MCP
+Deep analysis         → /model opus + thinking on
+```
+
+## Model selection
+
+| Task | Model | Effort |
+|------|-------|--------|
+| Rename, boilerplate, test generation | Haiku | low |
+| Feature dev, debug, refactor | Sonnet | medium–high |
+| Architecture decisions, security audit | Opus | high |
+| Plan with depth, execute with speed | OpusPlan | mixed |
+
+Switch models mid-session with `/model` — swap on task boundaries, not mid-implementation.
+
+## .claude/ folder structure
+
+```
+.claude/
+├── CLAUDE.md             Local memory (gitignored)
+├── settings.json         Hooks configuration (committed)
+├── settings.local.json   Permission overrides (not committed)
+├── agents/               Custom agent definitions
+├── commands/             Slash command definitions
+├── hooks/                Event scripts (bash / PowerShell)
+├── rules/                Auto-loaded rule files
+└── skills/               Knowledge modules
+```
+
+## Common issues quick fix
+
+| Problem | Solution |
+|---------|----------|
+| "Command not found" | Check PATH, reinstall: `npm install -g @anthropic-ai/claude-code` |
+| Context above 70% | `/compact` immediately |
+| Slow or short responses | `/compact` or `/clear` |
+| MCP server not working | `/mcp` to check status, verify `~/.claude.json` config |
+| Permission denied on file | Check `settings.local.json` allowedTools |
+| Hook blocking unexpectedly | Check hook exit code and review logic in `.claude/hooks/` |

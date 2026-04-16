@@ -1,0 +1,203 @@
+---
+title: "Extending Claude Code with MCP Servers"
+description: "Learn how to install and configure Model Context Protocol servers to give Claude Code access to external tools, APIs, databases, and design systems."
+---
+
+The Model Context Protocol (MCP) is an open standard — adopted by the Linux Foundation's Agentic AI Foundation in January 2026 — that lets Claude Code connect to external systems through a structured tool interface. When you install an MCP server, you give Claude access to new tools (functions it can call), resources (data sources it can read), and prompts (reusable templates). The result is a Claude Code session that can browse the web, query a database, interact with your Kubernetes cluster, or read a Figma design file — all through the same tool-use interface that drives built-in tools like `Bash` and `Read`.
+
+## What MCP servers can do
+
+An MCP server exposes three types of capabilities to Claude:
+
+| Capability | What it means | Example |
+|------------|---------------|---------|
+| **Tools** | Functions Claude can invoke (like built-in tools) | `git_commit`, `k8s_get_pods`, `figma_get_file` |
+| **Resources** | Data sources Claude can read | File system trees, database schemas, API docs |
+| **Prompts** | Reusable prompt templates | Standard code review template, incident response runbook |
+
+Claude decides which tools to call based on the task — it sees all available MCP tools alongside built-in tools like `Bash`, `Read`, and `Edit`. You do not need to instruct Claude to "use the MCP server"; it selects the right tool automatically.
+
+## Official vs community servers
+
+| Type | Examples | Stability | Use when |
+|------|----------|-----------|----------|
+| **Official** (Anthropic) | `filesystem`, `memory`, `brave-search`, `github`, `git` | Anthropic SLA, guaranteed stability | Default choice for core functionality |
+| **Community** | Playwright, Semgrep, Kubernetes | Maintained by orgs/individuals, varies | Specialized needs, ecosystem integration |
+
+Official servers are maintained by Anthropic and published at `github.com/modelcontextprotocol/servers`. Community servers require individual evaluation — check for recent releases (< 3 months), automated tests, and clear documentation before adding them to production workflows.
+
+## Installing an MCP server
+
+MCP servers are configured in `~/.claude.json` (global) or `.claude/settings.json` (project-level). Claude Code reads this configuration at startup and connects to each listed server.
+
+**Example: Git MCP server (official)**
+
+```bash
+# Install via uv (recommended — handles dependencies automatically)
+pip install uv  # or: brew install uv
+```
+
+Add to `~/.claude.json`:
+
+```json
+{
+  "mcpServers": {
+    "git": {
+      "command": "uvx",
+      "args": ["mcp-server-git", "--repository", "/path/to/your/repo"]
+    }
+  }
+}
+```
+
+**Multi-repo support** — configure multiple instances of the same server:
+
+```json
+{
+  "mcpServers": {
+    "git-api": {
+      "command": "uvx",
+      "args": ["mcp-server-git", "--repository", "/projects/api"]
+    },
+    "git-frontend": {
+      "command": "uvx",
+      "args": ["mcp-server-git", "--repository", "/projects/frontend"]
+    }
+  }
+}
+```
+
+**HTTP transport** — for servers that expose an HTTP endpoint instead of a subprocess:
+
+```json
+{
+  "mcpServers": {
+    "figma": {
+      "transport": "http",
+      "url": "https://mcp.figma.com/mcp"
+    },
+    "figma-desktop": {
+      "transport": "http",
+      "url": "http://127.0.0.1:3845/mcp",
+      "comment": "Requires Figma desktop app with Dev Mode enabled"
+    }
+  }
+}
+```
+
+This is the exact configuration from `examples/mcp-configs/figma.json` in the guide repository — copy it directly for Figma integration.
+
+## Scope: global vs project-level
+
+<Tabs>
+  <Tab title="Global (~/.claude.json)">
+    Available in every Claude Code session on your machine. Use for servers you always want — git, file system, search.
+
+    ```json
+    {
+      "mcpServers": {
+        "git": {
+          "command": "uvx",
+          "args": ["mcp-server-git", "--repository", "."]
+        },
+        "brave-search": {
+          "command": "npx",
+          "args": ["-y", "@modelcontextprotocol/server-brave-search"],
+          "env": {
+            "BRAVE_API_KEY": "${BRAVE_API_KEY}"
+          }
+        }
+      }
+    }
+    ```
+  </Tab>
+  <Tab title="Project-level (.claude/settings.json)">
+    Available only when working in this project directory. Use for project-specific servers — a Kubernetes MCP for your infra project, a Figma MCP for your design system.
+
+    ```json
+    {
+      "mcpServers": {
+        "figma": {
+          "transport": "http",
+          "url": "https://mcp.figma.com/mcp"
+        }
+      }
+    }
+    ```
+
+    Commit `.claude/settings.json` to share the configuration with your team.
+  </Tab>
+</Tabs>
+
+## Verification
+
+After editing your configuration, restart Claude Code and verify the server connected:
+
+```
+> What MCP servers are available?
+```
+
+Claude will list the connected servers and their available tools. You can also ask it to use a specific tool to test:
+
+```
+> Use the git MCP to show me the last 5 commits
+```
+
+## Security considerations when adding MCP servers
+
+MCP servers execute with your user's permissions and can access your file system, network, and environment variables. Apply the same scrutiny to an MCP server that you would to any dependency you run locally.
+
+<Warning>
+Two CVEs (CVE-2025-54135, CVE-2025-54136) were published in 2025 for MCP configuration tampering attacks. The `mcp-config-integrity.sh` hook in the guide's examples directory detects unauthorized changes to your MCP configuration at session start. Enable it if you work with externally sourced MCP servers.
+</Warning>
+
+**Security checklist before adding any MCP server**:
+
+1. **Check the source** — is it from Anthropic's official `modelcontextprotocol/servers` repository, or a well-known organization?
+2. **Review the code** — MCP servers are typically small and readable. Spend 5 minutes reading the source before installing.
+3. **Pin the version** — use a specific version tag in your `args`, not `latest`. Unpinned installs can change behavior on update.
+4. **Restrict environment variables** — pass only the env vars the server needs. Do not inject your entire shell environment.
+5. **Use project-level scope** for untrusted or experimental servers — limit exposure to one project directory.
+6. **Monitor with the `mcp-config-integrity.sh` hook** — it hashes your MCP config at session start and alerts on changes.
+
+For a full treatment of MCP security, including the ToolPoisoning and MaliciousServerRedirect attack classes, see the [Security Hardening guide](/security/security-hardening).
+
+## Official MCP servers (quick reference)
+
+These are maintained by Anthropic with guaranteed stability:
+
+| Server | Install | Key tools |
+|--------|---------|-----------|
+| `git` | `uvx mcp-server-git` | `git_commit`, `git_log`, `git_diff`, `git_branch` |
+| `filesystem` | `npx @modelcontextprotocol/server-filesystem` | `read_file`, `write_file`, `list_directory` |
+| `memory` | `npx @modelcontextprotocol/server-memory` | Persistent key-value storage across sessions |
+| `brave-search` | `npx @modelcontextprotocol/server-brave-search` | `brave_web_search` |
+| `github` | `npx @modelcontextprotocol/server-github` | PR creation, issue management, CI status |
+
+**Git MCP vs GitHub MCP vs Bash tool** — when to use each:
+
+| Operation | Git MCP | GitHub MCP | Bash tool |
+|-----------|---------|------------|-----------|
+| Local commits, staging, diffs | ✅ Best | ❌ | ⚠️ OK |
+| PR creation, issue management | ❌ | ✅ Best | ⚠️ gh CLI |
+| Interactive rebase, reflog | ❌ | ❌ | ✅ Best |
+
+## Community MCP servers (validated)
+
+The guide evaluates community servers against a scoring framework (maintenance, documentation, tests, performance, adoption — scored out of 50, normalized to 10). High-scoring servers for common workflows:
+
+| Server | Category | Score | Key use case |
+|--------|----------|-------|--------------|
+| Playwright MCP | Browser automation | High | E2E test running, web scraping |
+| Semgrep MCP | Security analysis | High | Static analysis, vulnerability scanning |
+| Kubernetes MCP | DevOps/infrastructure | High | Cluster management, pod inspection |
+
+For the full evaluated ecosystem with scores, configuration examples, and decision matrices, see the [MCP Servers Ecosystem page](/ecosystem/mcp-servers-ecosystem).
+
+## Advanced MCP features (2026)
+
+**Deferred tool loading**: Anthropic deployed optimizations where MCP tools load on-demand rather than upfront. This reduces context consumption when you have many servers configured.
+
+**MCPB bundle format**: A standardized one-click installation format for MCP servers (replaces per-server dependency management). Produces deterministic installs — no more version drift between team members.
+
+**MCP Apps**: Claude now supports interactive tools via the MCP Apps spec — Slack message drafting, Figma diagram creation, Asana timeline editing. These go beyond read/write operations to full interactive sessions within external tools.

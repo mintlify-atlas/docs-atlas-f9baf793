@@ -1,0 +1,458 @@
+---
+title: "Community Tools That Extend Claude Code"
+description: "RTK, ccboard, ccusage, and other community-built tools for token reduction, dashboards, usage analytics, and alternative UIs for Claude Code."
+---
+
+The Claude Code community has built a growing set of tools that extend the default experience — reducing token costs before they hit the API, visualizing usage in real time, managing sessions, and providing alternative interfaces. This page catalogs the tools with verified public source repositories, organized by what problem they solve. These are community tools, not Anthropic products: evaluate each one before trusting it with your workflow or data.
+
+<Note>
+  This page covers tools that **extend** Claude Code. For MCP server recommendations, see [MCP Servers Ecosystem](/ecosystem/mcp-servers-ecosystem). For complementary AI tools like Perplexity or Gemini, see [AI Ecosystem](/ecosystem/ai-ecosystem).
+</Note>
+
+## Token & Cost Tracking
+
+### RTK (Rust Token Killer)
+
+A CLI proxy that filters command outputs **before** they reach Claude's context window, reducing tokens at the source rather than after the fact. 446 stars, 38 forks, 700+ upvotes on r/ClaudeAI.
+
+| Attribute | Details |
+|-----------|---------|
+| **Source** | [github.com/rtk-ai/rtk](https://github.com/rtk-ai/rtk) |
+| **Website** | [rtk-ai.app](https://www.rtk-ai.app/) |
+| **Install** | `brew install rtk-ai/tap/rtk` or `cargo install rtk` |
+| **Language** | Rust (standalone binary) |
+| **Version** | v0.28.0 |
+
+**Reduction benchmarks by command**
+
+| Command | Reduction |
+|---------|-----------|
+| `rtk git log` | 92% |
+| `rtk git status` | 76% |
+| `rtk git diff` | 56% |
+| `rtk vitest run` | 70–90% |
+| `rtk pnpm` | 70–90% |
+| `rtk pytest`, `rtk mypy`, `rtk go test` | Multi-language support |
+
+**Key features**:
+- `rtk init --global` — hook-first install with `settings.json` auto-patch
+- `rtk gain` / `rtk gain -p` — token savings analytics (global + per-project)
+- **TOML Filter DSL** — add custom output filters for any command without writing Rust (`.rtk/filters.toml` project-scoped or `~/.config/rtk/filters.toml` global, 33+ built-in filters)
+- `rtk rewrite` — single source of truth for hook command mapping (v0.25.0+)
+- `exclude_commands` config to opt specific commands out of auto-rewriting
+
+<Tip>
+  RTK **reduces** token consumption (preprocessing). ccusage **monitors** it (postprocessing). Use both together: RTK keeps tokens low, ccusage tells you by how much.
+</Tip>
+
+**Limitations**: Not suitable for interactive commands or very small outputs under 100 characters.
+
+---
+
+### ccusage
+
+The most mature cost tracking tool for Claude Code. Parses local session data to produce cost reports by day, month, session, or 5-hour billing window.
+
+| Attribute | Details |
+|-----------|---------|
+| **Source** | [npmjs.com/package/ccusage](https://www.npmjs.com/package/ccusage) / [ccusage.com](https://ccusage.com) |
+| **Install** | `bunx ccusage` (fastest) or `npx ccusage` |
+| **Language** | TypeScript (Node.js 18+) |
+
+**Key commands**:
+- `ccusage daily` / `ccusage monthly` / `ccusage session` — aggregated cost reports
+- `ccusage blocks --live` — real-time monitoring against 5-hour billing windows
+- `--breakdown` flag for per-model cost split (Opus/Sonnet/Haiku)
+- `--since` / `--until` date filtering
+- `--json` for programmatic access
+- MCP server integration (`@ccusage/mcp`)
+- macOS widget (`ccusage-widget`) and Raycast extension
+
+**Limitations**: Relies on local JSONL parsing; cost estimates may differ slightly from official Anthropic billing. No team aggregation without manual log merging.
+
+---
+
+### ccboard
+
+Real-time TUI and web dashboard for Claude Code sessions. Built by the author of this guide.
+
+| Attribute | Details |
+|-----------|---------|
+| **Source** | [github.com/FlorianBruniaux/ccboard](https://github.com/FlorianBruniaux/ccboard) |
+| **Demo** | [ccboard.bruniaux.com](https://ccboard.bruniaux.com/) |
+| **Language** | Rust |
+
+Provides live visibility into active Claude Code sessions, token consumption rates, and cost across multiple concurrent instances — useful when running parallel agents or monitoring long-running autonomous sessions.
+
+---
+
+### ccburn
+
+A Python TUI for visual token burn-rate tracking. Displays charts showing consumption rate relative to Claude's billing windows.
+
+| Attribute | Details |
+|-----------|---------|
+| **Source** | [github.com/JuanjoFuchs/ccburn](https://github.com/JuanjoFuchs/ccburn) |
+| **Install** | `pip install ccburn` |
+| **Language** | Python 3.10+ (Rich + Plotext) |
+
+**Key features**: Terminal burn-rate charts, on-track/slow-down warnings, compact display mode, visual budget tracking.
+
+**When to choose ccburn over ccusage**: If you prefer visual burn-rate charts over tabular reports, or if your toolchain is Python-based. No MCP integration.
+
+---
+
+### Straude
+
+A social dashboard for tracking and sharing Claude Code usage stats publicly. Pushes daily token consumption and costs to a leaderboard for streak tracking, weekly spend comparison, and global rank.
+
+| Attribute | Details |
+|-----------|---------|
+| **Source** | [npmjs.com/package/straude](https://www.npmjs.com/package/straude) |
+| **Install** | `npx straude@latest` |
+| **Language** | TypeScript (Node.js 18+) |
+
+<Warning>
+  Straude uploads usage stats — including cost, token counts, model names, and your machine hostname — to a shared platform. Your source code, API keys, and conversation content are not transmitted, but this is the only tool in this section that sends data to an external service. Use `straude push --dry-run` to verify what would be submitted before your first push. No published privacy policy as of March 2026.
+</Warning>
+
+**When to choose Straude**: It is the only tool here with social features — leaderboard, streaks, and community benchmarking. If you want local-only cost visibility, ccusage or ccburn carry no data-sharing implications.
+
+## cc-copilot-bridge
+
+Routes Claude Code through GitHub Copilot Pro+ for flat-rate access — $10/month instead of per-token billing. Built by the author of this guide.
+
+| Attribute | Details |
+|-----------|---------|
+| **Source** | [github.com/FlorianBruniaux/cc-copilot-bridge](https://github.com/FlorianBruniaux/cc-copilot-bridge) |
+| **Website** | [ccbridge.bruniaux.com](https://ccbridge.bruniaux.com/) |
+
+```bash
+# Install
+git clone https://github.com/FlorianBruniaux/cc-copilot-bridge.git \
+  && cd cc-copilot-bridge && ./install.sh
+
+# Usage
+ccc   # Copilot mode (flat $10/month)
+ccd   # Direct Anthropic mode (per-token)
+cco   # Offline mode (Ollama, 100% local)
+```
+
+**Benefits**: Multi-provider switching, rate limit bypass via Copilot Pro+ quota, 99%+ cost savings on heavy usage. **Requirement**: Active GitHub Copilot Pro+ subscription.
+
+## Session Management
+
+### claude-code-viewer
+
+A web-based UI for browsing and reading Claude Code conversation history (JSONL files).
+
+| Attribute | Details |
+|-----------|---------|
+| **Source** | [github.com/d-kimuson/claude-code-viewer](https://github.com/d-kimuson/claude-code-viewer) |
+| **Install** | `npx @kimuson/claude-code-viewer` |
+| **Language** | TypeScript (Node.js 18+) |
+
+**Key features**: Project browser with session counts, full conversation display with syntax highlighting, tool usage results inline, real-time updates via Server-Sent Events.
+
+**Limitations**: Read-only (cannot edit or resume sessions). No cost data. Requires existing `~/.claude/projects/` history.
+
+---
+
+### Entire CLI
+
+Agent-native platform for Git-integrated session capture with rewindable checkpoints and a governance layer. Founded by Thomas Dohmke (ex-GitHub CEO), $60M funding, launched February 2026.
+
+| Feature | claude-code-viewer | Entire CLI |
+|---------|-------------------|-----------|
+| Purpose | Read-only history viewing | Active session management + replay |
+| Replay | No | Yes (rewind to checkpoints) |
+| Context | Conversation only | Prompts + reasoning + file states |
+| Governance | No | Yes (approval gates, permissions) |
+| Multi-agent | No | Yes (agent handoffs) |
+
+**When to choose Entire over claude-code-viewer**:
+- Need session replay/rewind
+- Enterprise compliance requirements (SOC2, HIPAA audit trails)
+- Multi-agent workflows (Claude + Gemini handoffs)
+- Human approval gates before production deployments
+
+**When to skip**: Just browsing history — claude-code-viewer is lighter and simpler.
+
+<Note>
+  Entire CLI is very new (launched Feb 2026). Limited production feedback is available. Run a 2-hour spike on a throwaway branch before team rollout. Flag it if checkpoints exceed 10 MB/session or push overhead exceeds 5 seconds.
+</Note>
+
+## Configuration Management
+
+### claude-code-config
+
+A TUI for managing `~/.claude.json` configuration, focused on MCP server management.
+
+| Attribute | Details |
+|-----------|---------|
+| **Source** | [github.com/joeyism/claude-code-config](https://github.com/joeyism/claude-code-config) |
+| **Install** | `pip install claude-code-config` |
+| **Language** | Python (Textual TUI) |
+
+**Limitations**: Limited to `~/.claude.json` scope. Does not manage `.claude/settings.json`, hooks, or slash commands.
+
+---
+
+### AIBlueprint
+
+A CLI that scaffolds pre-configured Claude Code setups with hooks, commands, statusline, and workflow automation presets.
+
+| Attribute | Details |
+|-----------|---------|
+| **Source** | [github.com/Melvynx/aiblueprint](https://github.com/Melvynx/aiblueprint) |
+| **Install** | `npx aiblueprint-cli` |
+| **Language** | TypeScript |
+
+**Limitations**: Opinionated choices. Some features require a premium tier. Does not read existing config — scaffolds from scratch.
+
+---
+
+### Claude Code Organizer
+
+A web dashboard and MCP server for organizing Claude Code configs across the full scope hierarchy (Global > Workspace > Project).
+
+| Attribute | Details |
+|-----------|---------|
+| **Source** | [github.com/mcpware/claude-code-organizer](https://github.com/mcpware/claude-code-organizer) |
+| **Install** | `npx @mcpware/claude-code-organizer` |
+| **Language** | JavaScript (vanilla, zero dependencies) |
+
+**Key features**: Scans 11 categories in `~/.claude/` (memories, skills, MCP servers, commands, agents, rules, configs, hooks, plugins, plans, sessions), visual scope inheritance tree, drag-and-drop between scopes, real-time search and filter. MCP server mode (`--mcp`) lets Claude manage its own config programmatically.
+
+## Configuration Quality
+
+### Caliber
+
+A CLI that scores your AI agent config quality (0–100), generates tailored configs from codebase fingerprinting, and detects drift between your code and your CLAUDE.md.
+
+| Attribute | Details |
+|-----------|---------|
+| **Source** | [github.com/rely-ai-org/caliber](https://github.com/rely-ai-org/caliber) |
+| **Install** | `npx @rely-ai/caliber score` (zero-install) |
+| **Language** | TypeScript (Node.js ≥20) |
+| **Status** | Early-stage (March 2026) |
+
+```bash
+# Score your current config (read-only)
+npx @rely-ai/caliber score
+
+# Generate or improve configs
+npx @rely-ai/caliber init
+
+# Detect drift after code changes
+caliber refresh
+```
+
+**Score categories**
+
+| Category | Max | What it measures |
+|----------|-----|-----------------|
+| Existence | 25 | CLAUDE.md present, skills, MCP config, cross-platform parity |
+| Quality | 25 | Token budget, code blocks, concreteness ratio, no duplicates |
+| Grounding | 20 | % of project dirs/files referenced in config |
+| Accuracy | 15 | Referenced paths exist on disk, commits since last config update |
+| Freshness | 10 | Config staleness vs git history, no secrets |
+| Bonus | 7 | Hooks configured, AGENTS.md, learned content present |
+
+**Delta vs other config tools**
+
+| Need | Tool |
+|------|------|
+| Create config from scratch | AIBlueprint |
+| Audit existing config quality | **Caliber** |
+| Detect config drift from code | **Caliber** |
+| Distribute standards at org scale | Packmind |
+
+<Warning>
+  `caliber refresh` and `caliber watch` have write access to CLAUDE.md. Review generated output before accepting, particularly when using external sources. Treat `.caliber/` config files with the same discipline as a secrets manager.
+</Warning>
+
+## Code Search Tools
+
+Claude Code's native search (Grep, Glob, Read) works well for most cases. When you need semantic search, call graph analysis, or faster indexing, community tools fill the gap.
+
+| Tool | Approach | Best For | Privacy |
+|------|----------|----------|---------|
+| **ast-grep** | AST pattern matching | Structural code patterns (refactoring, lint) | Local |
+| **Serena** | LSP-based navigation | IDE-quality symbol resolution | Local |
+| **Grepai** | Semantic + call graphs | Intent-based search, dependency tracing | Local (Ollama) |
+| Native Grep | Regex matching | Exact patterns, fast | Local |
+
+**When to reach for each**:
+- **Grep** — exact string/regex patterns, fastest
+- **ast-grep** — structural patterns across languages ("find all arrow functions returning null")
+- **Serena** — when you need IDE-quality go-to-definition and references without leaving the terminal
+- **Grepai** — semantic intent search ("where is auth handled?") and call graph traversal
+
+## Engineering Standards Distribution
+
+### Packmind
+
+An open-source "ContextOps" platform that captures engineering standards once and distributes them as AI-readable context to every AI coding agent the team uses.
+
+| Attribute | Details |
+|-----------|---------|
+| **Source** | [github.com/PackmindHub/packmind](https://github.com/PackmindHub/packmind) |
+| **Install** | `npx @packmind/cli init` |
+| **License** | Apache-2.0 (CLI) — SaaS layer at packmind.com |
+| **Self-hosted** | Docker / Kubernetes |
+
+**What it does**: Single playbook → generates `CLAUDE.md` + slash commands + skills for Claude Code, `.cursor/rules/*.mdc` for Cursor, `.github/copilot-instructions.md` for Copilot, `AGENTS.md` for generic agents. MCP server lets Claude create and manage standards directly from within a session.
+
+**Mental model**: Think of Packmind as the org-level version of the `.claude/rules/` modular pattern. Where `.claude/rules/*.md` keeps a single project consistent, Packmind keeps 40 repositories consistent across every AI tool the team uses.
+
+<Warning>
+  Centralizing CLAUDE.md distribution means a compromised Packmind repository can propagate malicious instructions to every developer's AI session simultaneously. Treat the Packmind configuration as a sensitive artifact with the same access controls as a secrets manager.
+</Warning>
+
+## Hook Utilities
+
+### gitdiff-watcher
+
+A Stop hook utility that enforces quality gates before Claude hands back control. Runs shell commands (build, tests, linting) only when relevant files have changed, making CLAUDE.md quality rules structurally deterministic.
+
+| Attribute | Details |
+|-----------|---------|
+| **Source** | [github.com/fcamblor/gitdiff-watcher](https://github.com/fcamblor/gitdiff-watcher) |
+| **Install** | `npx @fcamblor/gitdiff-watcher@0.1.0` |
+| **Language** | Node.js |
+| **Status** | v0.1.0 — work in progress, APIs may change |
+
+**The problem it solves**: CLAUDE.md rules like "tests must pass before handoff" are non-deterministic. As context grows, these rules compete with recent tool outputs for the model's attention and can be deprioritized. A Stop hook runs outside the LLM context, making it structurally impossible to skip.
+
+```json
+{
+  "hooks": {
+    "Stop": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "npx @fcamblor/gitdiff-watcher@0.1.0 --on 'src/**/*.{ts,tsx}' --exec 'npm run build'",
+            "timeout": 300,
+            "statusMessage": "Checking TypeScript build..."
+          },
+          {
+            "type": "command",
+            "command": "npx @fcamblor/gitdiff-watcher@0.1.0 --on 'src/**/*.{ts,tsx}' --exec 'npm test -- --passWithNoTests'",
+            "timeout": 300,
+            "statusMessage": "Checking tests..."
+          }
+        ]
+      }
+    ]
+  }
+}
+```
+
+**Key behavior**: Only fires when matching files changed. Failed runs preserve the snapshot so the same check runs on the next attempt. Silent on no-op (exits 0 without output).
+
+## Alternative UIs
+
+### Claude Chic
+
+A styled terminal UI for Claude Code built on Anthropic's claude-agent-sdk, replacing the default TUI with a visually enhanced experience.
+
+| Attribute | Details |
+|-----------|---------|
+| **Install** | `uvx claudechic` |
+| **Language** | Python (Textual + claude-agent-sdk) |
+| **Status** | Alpha |
+
+**Key features**: Color-coded messages, collapsible tool usage blocks, git worktree management, multiple agents in a single window, `/diff` viewer, vim keybindings (`/vim`), proper Markdown rendering with streaming.
+
+**Limitations**: Alpha status — expect breaking changes. macOS/Linux only.
+
+---
+
+### Toad
+
+A universal terminal frontend for AI coding agents. Supports Claude Code alongside Gemini CLI, OpenHands, Codex, and 12+ other agents via the Agent Client Protocol (ACP). Built by Will McGugan (creator of Rich and Textual).
+
+| Attribute | Details |
+|-----------|---------|
+| **Install** | `curl -fsSL batrachian.ai/install \| sh` |
+| **Language** | Python (Textual) |
+
+**Key features**: Unified interface across 12+ agent CLIs, full shell integration with tab completion, `@` file context injection with fuzzy search, side-by-side diffs, Jupyter-inspired block navigation.
+
+**Limitations**: macOS/Linux only (Windows via WSL). No built-in session persistence yet.
+
+---
+
+### Conductor
+
+A macOS desktop app for orchestrating multiple Claude Code (and Codex) instances in parallel using git worktrees, with integrated diff viewing, PR workflow, and GitHub automation.
+
+| Attribute | Details |
+|-----------|---------|
+| **Source** | [conductor.build](https://conductor.build) |
+| **Platform** | macOS only (Windows/Linux planned) |
+| **Author** | Melty Labs |
+
+**Key features**:
+- One workspace per feature/bugfix, created from GitHub or Linear issues
+- Workspaces organized by status: backlog → in progress → in review → done
+- **Next Workspace** button: jumps to the workspace awaiting your input
+- Integrated diff viewer and file editor in the chat panel
+- GitHub Actions log viewing, CI check forwarding to Claude for auto-fixes
+- Create PRs with `⌘⇧P`, sync PR comments from GitHub
+
+**Reported pattern**: Users working across 5+ parallel features report the flow: create one workspace per feature, let agents run, use Next Workspace to process only those awaiting input, review diffs in-app, merge from the Checks tab.
+
+**Limitations**: macOS only as of March 2026. Proprietary, not open source.
+
+## Multi-Agent Orchestration (Quick Reference)
+
+For detailed documentation on running multiple Claude Code instances in parallel, see the [AI Ecosystem](/ecosystem/ai-ecosystem) page and Ultimate Guide Section 9.
+
+| Tool | Type | Key Feature |
+|------|------|-------------|
+| Gas Town | Multi-agent workspace | Steve Yegge's agent-first workspace manager |
+| multiclaude | Multi-agent spawner | tmux + git worktrees (383+ stars) |
+| agent-chat | Monitoring UI | Real-time SSE monitoring for Gas Town/multiclaude |
+| Conductor | Desktop app | macOS parallel agents with GUI |
+
+## Plugin Ecosystem
+
+Claude Code's plugin system supports community-built extensions with a growing marketplace.
+
+| Resource | Description |
+|----------|-------------|
+| [claude-plugins.dev](https://claude-plugins.dev) | 11,989 plugins, 63,065 skills indexed |
+| [claudemarketplaces.com](https://claudemarketplaces.com) | Auto-scan GitHub for marketplace plugins |
+| [agentskills.io](https://agentskills.io) | Open standard for agent skills (26+ platforms) |
+
+**Notable skill packs**:
+- **[Superpowers](https://github.com/obra/superpowers)** — Complete software development methodology suite (95k+ stars, MIT). 7 context-aware skills covering spec elicitation, planning, subagent development, TDD enforcement, code review, git worktree management, and branch lifecycle. Also supports Cursor, Codex, OpenCode, and Gemini CLI.
+- **[gstack](https://github.com/garrytan/gstack)** — 6-skill workflow suite covering `/plan-ceo-review`, `/plan-eng-review`, `/review`, `/ship`, `/browse`, and `/retro`. Created by Garry Tan (Y Combinator CEO).
+
+## Known Gaps
+
+As of early 2026, the community tooling ecosystem has notable gaps:
+
+| Gap | Status |
+|-----|--------|
+| Visual skills editor | No GUI for creating/editing `.claude/skills/` — must edit YAML/Markdown manually |
+| Visual hooks editor | No GUI for managing hooks in `settings.json` — requires JSON editing |
+| Unified admin panel | No single dashboard combining config, sessions, cost, and MCP management |
+| Session replay | Filled by Entire CLI (launched Feb 2026) |
+| Per-MCP-server profiler | No way to measure token cost attributable to each MCP server individually |
+| Cross-platform config sync | No tool syncs Claude Code config across machines |
+
+## Recommendations by Persona
+
+| Persona | Recommended Tools | Rationale |
+|---------|-------------------|-----------|
+| Solo developer | ccusage + claude-code-viewer | Cost awareness + session history review |
+| Small team (2–5) | ccusage + Conductor or multiclaude | Cost tracking + parallel development |
+| Enterprise | ccusage (MCP) + custom dashboards | Programmatic cost data + audit trails |
+| Python-centric | ccburn + Claude Chic | Native Python ecosystem tools |
+| Multi-agent user | Toad or Conductor | Unified agent management |
+| Config-heavy setup | claude-code-config + AIBlueprint + Caliber | TUI config + scaffolding + drift detection |
+| Heavy token user | RTK + ccusage | Reduce then monitor |

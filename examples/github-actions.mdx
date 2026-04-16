@@ -1,0 +1,218 @@
+---
+title: "GitHub Actions for Claude Code CI/CD Integration"
+description: "4 production-ready GitHub Actions workflows for automated PR review, OWASP security scanning, and issue triage using claude-code-action."
+---
+
+These GitHub Actions workflows bring Claude Code into your CI/CD pipeline. Every push and pull request can be automatically reviewed for code quality, security vulnerabilities, and architectural concerns — without waiting for a human reviewer. Claude adds inline comments directly to PRs, assigns severity labels, and posts structured summaries using the official `anthropics/claude-code-action`.
+
+## Available workflows
+
+| Workflow file | Trigger | Purpose |
+|---------------|---------|---------|
+| `claude-code-review.yml` ⭐ | PR open/sync + `/claude-review` comment | Prompt-based review with externalized prompt and anti-hallucination protocol |
+| `claude-pr-auto-review.yml` | PR opened or updated | Automatic code review with inline PR comments |
+| `claude-security-review.yml` | PR opened or updated | Security-focused OWASP scan |
+| `claude-issue-triage.yml` | Issue opened | Auto-triage with labels and severity classification |
+
+`claude-code-review.yml` is the recommended starting point — it externalizes the review prompt into a separate file for easier customization and includes an anti-hallucination protocol.
+
+## claude-pr-auto-review.yml
+
+This workflow triggers on every non-draft PR to `main` or `develop`. It filters to code files only (TypeScript, JavaScript, Python, Java, Go), skips build artifacts, and posts inline review comments with severity markers.
+
+```yaml
+name: Claude PR Auto-Review
+
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
+    # Skip draft PRs to save costs
+    branches:
+      - main
+      - develop
+
+permissions:
+  contents: read
+  pull-requests: write
+  issues: write
+
+jobs:
+  claude-review:
+    # Skip if PR is in draft mode
+    if: github.event.pull_request.draft == false
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0  # Full history for better context
+          ref: ${{ github.event.pull_request.head.sha }}
+
+      - name: Get changed files
+        id: changed-files
+        uses: tj-actions/changed-files@v41
+        with:
+          files: |
+            **/*.ts
+            **/*.tsx
+            **/*.js
+            **/*.jsx
+            **/*.py
+            **/*.java
+            **/*.go
+          files_ignore: |
+            **/dist/**
+            **/build/**
+            **/*.min.js
+            **/node_modules/**
+            **/*.lock
+            package-lock.json
+            yarn.lock
+
+      - name: Claude Code PR Review
+        uses: anthropics/claude-code-action@main
+        if: steps.changed-files.outputs.any_changed == 'true'
+        with:
+          anthropic_api_key: ${{ secrets.ANTHROPIC_API_KEY }}
+
+          # Use Sonnet for cost-effectiveness
+          model: claude-sonnet-4-20250514
+
+          direct_prompt: |
+            You are conducting a thorough code review of this pull request.
+
+            **Review Focus Areas:**
+            1. **Correctness**: Logic errors, edge cases, potential bugs
+            2. **Security**: Vulnerabilities, input validation, auth/authz
+            3. **Performance**: Inefficient algorithms, memory leaks
+            4. **Readability**: Code clarity, naming conventions
+            5. **Maintainability**: Code duplication, modularity
+            6. **Testing**: Test coverage, test quality
+
+            Leave inline comments using this format:
+              - 🔴 **Critical**: Must fix before merge
+              - 🟡 **Important**: Should fix (performance, maintainability)
+              - 🟢 **Suggestion**: Nice to have
+              - 💡 **Tip**: Educational comment
+
+            Also post a summary comment with:
+            - Overall assessment (Approve / Request Changes / Comment)
+            - Key strengths
+            - Critical issues
+            - Risk level (Low / Medium / High)
+
+          allowed_tools: >-
+            mcp__github__get_pull_request_diff,
+            mcp__github__create_pending_pull_request_review,
+            mcp__github__add_comment_to_pending_review,
+            mcp__github__submit_pending_pull_request_review,
+            mcp__github__get_pull_request,
+            mcp__github__list_commits,
+            Read,
+            Glob
+
+      - name: Comment on skipped review
+        if: steps.changed-files.outputs.any_changed == 'false'
+        uses: actions/github-script@v7
+        with:
+          script: |
+            github.rest.issues.createComment({
+              issue_number: context.issue.number,
+              owner: context.repo.owner,
+              repo: context.repo.repo,
+              body: '✅ **No reviewable code changes detected** - Only non-code files modified.'
+            })
+
+      - name: Handle review failure
+        if: failure()
+        uses: actions/github-script@v7
+        with:
+          script: |
+            github.rest.issues.createComment({
+              issue_number: context.issue.number,
+              owner: context.repo.owner,
+              repo: context.repo.repo,
+              body: '⚠️ **Claude Code review failed** - Check the Actions log. A human reviewer should review this PR.'
+            })
+```
+
+## Use cases
+
+<AccordionGroup>
+  <Accordion title="Automated PR review (claude-pr-auto-review.yml)">
+    Every non-draft PR to `main` or `develop` gets a full code review with inline comments. Claude analyzes correctness, security, performance, readability, maintainability, and test coverage. It posts a summary comment with an overall assessment and risk level.
+
+    Best for: teams that want consistent review coverage on all PRs, including after-hours pushes.
+  </Accordion>
+
+  <Accordion title="Security scanning (claude-security-review.yml)">
+    Triggered on every PR, this workflow runs a focused OWASP Top 10 security scan. It looks for injection vulnerabilities, authentication issues, cryptographic failures, insecure design patterns, and misconfigured components. Results are posted as inline comments with CVSS-style severity ratings.
+
+    Best for: teams shipping APIs, handling user data, or operating in regulated environments.
+  </Accordion>
+
+  <Accordion title="Issue triage (claude-issue-triage.yml)">
+    When a new GitHub issue is opened, this workflow reads the title and body, classifies it by type (bug, feature request, documentation, question), assigns severity, suggests labels, and posts a structured triage comment. It reduces the manual overhead of maintaining a clean issue backlog.
+
+    Best for: open-source projects or teams with high issue volume.
+  </Accordion>
+
+  <Accordion title="Prompt-based review (claude-code-review.yml)">
+    The recommended workflow for teams that want to customize review behavior. The review prompt is stored in a separate file (`prompts/review-prompt.md`) so it can be version-controlled and updated without touching the workflow YAML. It also supports on-demand review via `/claude-review` comment on any PR.
+
+    Best for: teams that want to tailor review criteria to their specific stack and conventions.
+  </Accordion>
+</AccordionGroup>
+
+## How to add a workflow to your repository
+
+<Steps>
+  <Step title="Add the API key secret">
+    In your GitHub repository, go to **Settings → Secrets and variables → Actions** and add a secret named `ANTHROPIC_API_KEY` with your Anthropic API key.
+  </Step>
+  <Step title="Create the workflows directory">
+    ```bash
+    mkdir -p .github/workflows
+    ```
+  </Step>
+  <Step title="Copy the workflow file">
+    Copy the workflow YAML to `.github/workflows/`:
+
+    ```bash
+    cp claude-pr-auto-review.yml .github/workflows/
+    ```
+  </Step>
+  <Step title="Customize the configuration">
+    Edit the workflow to match your repository:
+
+    - Update `branches` to match your branching strategy
+    - Add or remove file patterns in `files` to match your stack
+    - Adjust the `model` field if you want to use a different Claude model
+    - Add project-specific conventions to `direct_prompt` or `append_system_prompt`
+  </Step>
+  <Step title="Commit and push">
+    ```bash
+    git add .github/workflows/claude-pr-auto-review.yml
+    git commit -m "chore: add Claude Code automated PR review"
+    git push
+    ```
+
+    The workflow activates immediately on the next PR.
+  </Step>
+</Steps>
+
+## API key and cost management
+
+<Note>
+The `ANTHROPIC_API_KEY` secret is passed to `claude-code-action` and is never exposed in logs. GitHub Actions secrets are masked automatically.
+</Note>
+
+A few practices to keep costs predictable:
+
+- **Skip draft PRs.** The `if: github.event.pull_request.draft == false` condition prevents reviews on WIP branches.
+- **Filter file types.** The `files` and `files_ignore` parameters in the changed-files step limit Claude's input to relevant code — excluding lock files, build artifacts, and minified assets.
+- **Set a timeout.** The `timeout-minutes: 10` setting prevents runaway jobs from accumulating cost.
+- **Use Sonnet.** `claude-sonnet-4-20250514` provides strong review quality at lower cost than Opus. Upgrade to Opus only for complex architectural reviews.
+- **Scope triggers.** Limit `branches` to `main` and `develop` to skip feature branches until they're ready for integration.

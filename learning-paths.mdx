@@ -1,0 +1,160 @@
+---
+title: "Choose Your Claude Code Learning Path"
+description: "Structured learning paths for Junior Developer, Senior Developer, Power User, DevOps/SRE, and Product Manager roles — from install to production mastery."
+---
+
+Claude Code can be approached from many angles depending on your role, experience level, and goals. This page gives you a structured path so you spend time on what matters for your situation, rather than reading 24K+ lines in order. Pick the tab that matches your current role and follow the steps in sequence.
+
+<Tabs>
+  <Tab title="Junior Developer">
+    Your goal is to build a solid foundation — understanding what Claude Code is actually doing before adding complexity. Focus on core interactions, context management, and your first `CLAUDE.md` before touching agents or MCP servers.
+
+    <Steps>
+      <Step title="Install and verify">
+        Follow the [Quickstart](/quickstart) to install Claude Code, authenticate, and run your first session. Verify you can start a session, describe a task, and review a diff.
+      </Step>
+      <Step title="Learn the essential commands">
+        Study the 7 commands you'll use every day: `claude`, `/status`, `/compact`, `/clear`, `/plan`, `/execute`, and `/help`. The [Cheat Sheet](/cheatsheet) lists them all with descriptions.
+      </Step>
+      <Step title="Understand context management">
+        Context is the most critical concept for beginners. Read [Context Management](/core/context-management) to understand why Claude's behavior changes as the context window fills, and what to do at each threshold.
+      </Step>
+      <Step title="Create your first CLAUDE.md">
+        Set up a `CLAUDE.md` at your project root. Include your stack, key conventions, and common commands. See the [Quickstart](/quickstart) for a minimal template to start from.
+      </Step>
+      <Step title="Learn with AI without becoming dependent">
+        Read [Architecture](/core/architecture) to understand how Claude Code reasons, what tools it has access to, and where it can go wrong. Knowing the internals helps you catch errors before they compound.
+      </Step>
+      <Step title="Try TDD with AI assistance">
+        Use the [Agents and Subagents](/workflows/agents-and-subagents) guide to run your first test-first workflow. Writing tests before asking Claude to implement keeps output verifiable.
+      </Step>
+      <Step title="Bookmark the cheat sheet">
+        Print or bookmark the [Cheat Sheet](/cheatsheet). It has the context thresholds, golden rules, and quick decision tree on one page — refer to it daily until the patterns become habit.
+      </Step>
+    </Steps>
+  </Tab>
+
+  <Tab title="Senior Developer">
+    You understand basic Claude Code usage. Your goal is to establish rigorous methodologies, automate repetitive guardrails, and integrate Claude Code into your existing development pipeline.
+
+    <Steps>
+      <Step title="Build the right mental model">
+        Read [Architecture](/core/architecture) to understand the master loop, tool orchestration, and how context pressure affects output quality. This prevents the most common senior-level mistakes.
+      </Step>
+      <Step title="Choose your methodology">
+        Read [Methodologies](/core/methodologies) — TDD, SDD, BDD, and GSD — and decide which fits your team culture. AI accelerates bad code as much as good code; the right methodology is not optional.
+      </Step>
+      <Step title="Use plan mode for complex tasks">
+        Establish the habit of entering `/plan` mode before any change touching more than three files or modifying shared infrastructure. Review the full plan before executing.
+      </Step>
+      <Step title="Build custom agents">
+        Read [Agents and Subagents](/workflows/agents-and-subagents) to create specialized AI personas — code reviewer, test writer, security auditor — that encode your team's standards.
+      </Step>
+      <Step title="Automate with hooks">
+        Set up [Hooks and Automation](/workflows/hooks-and-automation) to catch dangerous operations before they run, scan for secrets in outputs, and enforce commit standards automatically.
+      </Step>
+      <Step title="Integrate into CI/CD">
+        See the [DevOps & SRE guide](/ops/devops-sre) for pipeline integration patterns — automated PR review, security scanning GitHub Actions, and non-interactive `claude -p` usage.
+      </Step>
+    </Steps>
+  </Tab>
+
+  <Tab title="Power User">
+    You use Claude Code daily and want to push into advanced territory: multi-agent coordination, full security hardening, production observability, and team-wide deployment.
+
+    <Steps>
+      <Step title="Master the full guide structure">
+        Read the [Architecture](/core/architecture) internals — master loop, sub-agent isolation, context flow, memory hierarchy. Understanding the internals lets you design custom workflows instead of adapting existing ones.
+      </Step>
+      <Step title="Harden your security posture">
+        Run a full audit using the [Security Hardening](/security/security-hardening) guide. Vet every MCP server against the 5-point checklist. Review the [Threat Database](/security/threat-database) for CVEs relevant to your setup.
+      </Step>
+      <Step title="Configure MCP servers strategically">
+        Read [MCP Servers](/workflows/mcp-servers) and the [MCP Ecosystem guide](/ecosystem/mcp-servers-ecosystem). Add only servers you've vetted. Start with Serena (indexation + memory) and Context7 (live docs) before adding others.
+      </Step>
+      <Step title="Implement multi-agent patterns">
+        Read [Multi-Agent Patterns](/workflows/multi-agent-patterns) — Agent Teams, dual-instance, parallel worktrees, and horizontal scaling. Use these only when single-agent approaches have proven insufficient.
+      </Step>
+      <Step title="Add observability">
+        Set up cost tracking and session monitoring with the [Observability guide](/ops/observability). Know your token spend per task type before scaling.
+      </Step>
+      <Step title="Deploy team-wide">
+        Read [Team Adoption](/ops/team-adoption) for phased rollout strategies. Configure the [MCP server](/mcp-server/overview) for shared access to the guide without cloning.
+      </Step>
+      <Step title="Browse production templates">
+        Work through the [Templates & Examples](/examples/overview) catalog — 228 annotated templates covering agents, commands, hooks, skills, and GitHub Actions.
+      </Step>
+    </Steps>
+  </Tab>
+
+  <Tab title="DevOps / SRE">
+    Your focus is reliability, automation, and safe operation of Claude Code in team and production contexts.
+
+    <Steps>
+      <Step title="Start with the DevOps & SRE guide">
+        Read the [DevOps & SRE guide](/ops/devops-sre) for the FIRE framework (Failure, Investigation, Remediation, Evolution) and how it maps to Claude Code-assisted incident response.
+      </Step>
+      <Step title="Kubernetes troubleshooting patterns">
+        The guide covers symptom-based prompting for K8s issues — pod failures, resource pressure, networking problems. Use Claude Code for initial triage with structured prompts.
+      </Step>
+      <Step title="Incident response workflows">
+        Set up the incident response workflow from the DevOps guide. Claude Code can correlate logs, identify root causes, and draft postmortems while you focus on remediation.
+      </Step>
+      <Step title="IaC patterns">
+        Review the Terraform and Ansible patterns in the DevOps guide. Use Claude Code for plan review, drift detection, and safe refactoring of existing IaC.
+      </Step>
+      <Step title="Establish guardrails">
+        Configure [Hooks and Automation](/workflows/hooks-and-automation) to block destructive operations — `rm -rf`, force-push, production database writes — before they execute. Review the [security hooks examples](/examples/hooks).
+      </Step>
+    </Steps>
+  </Tab>
+
+  <Tab title="Product Manager">
+    You work with AI-assisted development teams and need to understand Claude Code well enough to set expectations, evaluate output, and make informed decisions about adoption.
+
+    <Steps>
+      <Step title="Understand the scope">
+        Read the [Introduction](/introduction) for an honest overview of what this guide covers, what Claude Code can and can't do, and where it fits in the AI-assisted development ecosystem.
+      </Step>
+      <Step title="Learn the golden rules">
+        Study the five golden rules on the [Cheat Sheet](/cheatsheet). These explain the most common failure modes — context pressure, unvetted MCPs, skipped methodology — that affect team output quality.
+      </Step>
+      <Step title="Understand data privacy">
+        Read the [Data Privacy guide](/security/data-privacy) for retention policies, GDPR compliance considerations, and what gets sent to Anthropic. Essential for procurement and compliance conversations.
+      </Step>
+      <Step title="Evaluate adoption approaches">
+        Read [Team Adoption](/ops/team-adoption) for phased rollout strategies — from individual experimentation to team-wide deployment with guardrails and measurement.
+      </Step>
+      <Step title="Understand AI traceability">
+        Review [AI Traceability](/ops/ai-traceability) for code attribution and provenance tracking. Relevant for compliance, audits, and understanding how much of your codebase is AI-generated.
+      </Step>
+    </Steps>
+
+    <Note>
+      Non-coding PMs who want agentic AI assistance for document generation, workflow automation, and research should consider the companion [Claude Cowork Guide](https://github.com/FlorianBruniaux/claude-cowork-guide) — same underlying capabilities, no coding required.
+    </Note>
+  </Tab>
+</Tabs>
+
+## Weekly progression
+
+Regardless of your role, the guide recommends a phased approach to avoid over-engineering your setup before you know what you actually need:
+
+| Phase | Focus | What to add |
+|-------|-------|-------------|
+| **Week 1** | Foundations | Install, `CLAUDE.md`, first session, context management habits |
+| **Week 2** | Core features | Custom commands, hooks for guardrails, trust calibration |
+| **Week 3** | Advanced | MCP servers (vetted), methodologies, plan mode discipline |
+| **Month 2+** | Production mastery | CI/CD integration, observability, team deployment, multi-agent patterns |
+
+## The 5 golden rules
+
+The guide distills everything into five rules. Each maps to a section worth reading in depth:
+
+| # | Rule | Key metric | Where to go deeper |
+|---|------|------------|-------------------|
+| 1 | Verify trust before accepting | AI generates 1.75× more logic errors than humans (ACM 2025) | [Core architecture](/core/architecture) |
+| 2 | Vet MCPs before installing | 24 CVEs, 655 malicious skills tracked | [Security hardening](/security/security-hardening) |
+| 3 | Manage context actively | 70% = precision loss, 90%+ = erratic | [Context management](/core/context-management) |
+| 4 | Start simple, scale smart | 2-week minimum before adding complexity | [Cheat sheet](/cheatsheet) |
+| 5 | Use methodologies with AI | AI amplifies bad code as fast as good code | [Methodologies](/core/methodologies) |

@@ -1,0 +1,219 @@
+---
+title: "Data Retention, Privacy, and GDPR Compliance"
+description: "Anthropic data retention tiers, what Claude Code sends to servers, zero data retention setup, and GDPR compliance controls for teams."
+---
+
+Every prompt you send to Claude Code, every file it reads, and every shell command it executes is transmitted to Anthropic's servers over HTTPS. This is not a bug or a hidden behavior — it is how the product works. The question is not whether data leaves your machine, but which data, under what retention policy, and how to configure Claude Code to minimize exposure when working with sensitive codebases or regulated data.
+
+<Warning>
+The `/bug` command in Claude Code sends your **full conversation history** — including all code, file contents, and potentially secrets — to Anthropic for bug triage. This data is retained for **5 years regardless of your training opt-out setting**. Disable it if you work with sensitive codebases: `export DISABLE_BUG_COMMAND=1`
+</Warning>
+
+## What data Claude Code sends to Anthropic
+
+When you use Claude Code, the following data is transmitted:
+
+- Prompts you type
+- File contents that Claude reads (including `.env` files unless explicitly excluded)
+- MCP server results (SQL query results, API responses, database records)
+- Bash command outputs
+- Error messages and stack traces
+
+Data is also sent to two third-party services for operational purposes:
+
+- **Statsig** — latency, reliability, and usage patterns (no code or file paths)
+- **Sentry** — error logs (no code or file paths)
+
+Both can be disabled independently via environment variables (see below).
+
+## Retention policy tiers
+
+Anthropic operates four distinct retention tiers. Your plan determines which tier applies by default:
+
+<AccordionGroup>
+  <Accordion title="Tier 1 — Consumer default (5-year retention, training enabled)">
+    **Applies to**: Free, Pro, and Max plans with training setting ON (the default state)
+
+    **Retention period**: 5 years
+
+    **Data usage**: Model improvement and training data
+
+    **Action required**: Disable training at [claude.ai/settings/data-privacy-controls](https://claude.ai/settings/data-privacy-controls) to move to Tier 2. This is the single highest-impact privacy action available to individual users.
+  </Accordion>
+  <Accordion title="Tier 2 — Consumer opt-out (30-day retention, no training)">
+    **Applies to**: Free, Pro, and Max plans with training setting OFF
+
+    **Retention period**: 30 days
+
+    **Data usage**: Safety monitoring and abuse prevention only
+
+    **How to enable**: Go to [claude.ai/settings/data-privacy-controls](https://claude.ai/settings/data-privacy-controls) and disable "Allow model training on your conversations." Changes apply immediately.
+  </Accordion>
+  <Accordion title="Tier 3 — Commercial (30-day retention, no training)">
+    **Applies to**: Team plans, Enterprise plans, API users, third-party platforms, Claude Gov
+
+    **Retention period**: 30 days
+
+    **Data usage**: Safety monitoring and abuse prevention only
+
+    **Training**: Not used for model training by default — no opt-out required
+  </Accordion>
+  <Accordion title="Tier 4 — Zero Data Retention (0 days server-side)">
+    **Applies to**: Appropriately configured API keys (enterprise agreement required)
+
+    **Retention period**: 0 days on Anthropic servers (local client cache may persist up to 30 days)
+
+    **Data usage**: None retained
+
+    **Use cases**: HIPAA (requires separate Business Associate Agreement), GDPR, PCI-DSS, government contracts
+
+    **Important**: Data is encrypted in transit via TLS but is **not encrypted at rest** on Anthropic servers at Tiers 1-3. Factor this into your security assessments.
+  </Accordion>
+</AccordionGroup>
+
+## Requesting zero data retention
+
+Zero Data Retention is available through Anthropic's enterprise offering. The process:
+
+<Steps>
+  <Step title="Confirm eligibility">
+    ZDR requires an enterprise agreement and appropriately configured API keys. It is not available on consumer plans (Free, Pro, Max) or standard Team plans. Contact Anthropic at [anthropic.com/enterprise](https://www.anthropic.com/enterprise).
+  </Step>
+  <Step title="Obtain a Business Associate Agreement (for HIPAA)">
+    If ZDR is required for HIPAA compliance, a separate BAA must be negotiated. This is independent of the ZDR configuration itself.
+  </Step>
+  <Step title="Configure API keys">
+    Once your enterprise agreement is in place, Anthropic configures your API keys to enforce zero retention. Verify by reviewing your account settings and confirming with your Anthropic account representative.
+  </Step>
+  <Step title="Disable non-essential traffic">
+    Even with ZDR, disable telemetry and error reporting to minimize data leaving your environment:
+
+    ```bash
+    # Add to ~/.zshrc or ~/.bashrc
+    export DISABLE_TELEMETRY=1
+    export DISABLE_ERROR_REPORTING=1
+    export DISABLE_BUG_COMMAND=1
+    ```
+
+    Or disable all non-essential traffic at once:
+
+    ```bash
+    export CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1
+    ```
+  </Step>
+</Steps>
+
+## What is and is not logged
+
+<Note>
+When using Bedrock, Vertex, or Foundry providers, all non-essential traffic (telemetry, error reporting, bug command, surveys) is disabled by default. If you route Claude Code through these providers, you inherit their data handling policies in addition to Anthropic's.
+</Note>
+
+### Telemetry and error reporting controls
+
+| Environment variable | What it disables |
+|---|---|
+| `DISABLE_TELEMETRY=1` | Statsig operational metrics (latency, reliability, usage patterns) |
+| `DISABLE_ERROR_REPORTING=1` | Sentry error logging |
+| `DISABLE_BUG_COMMAND=1` | The `/bug` command (prevents sending full conversation history) |
+| `CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1` | All non-essential network traffic at once |
+| `CLAUDE_CODE_DISABLE_FEEDBACK_SURVEY=1` | Session quality surveys (surveys only send numeric rating, not transcripts) |
+
+### Known data exposure risks
+
+**Automatic file reading**: Claude Code reads files to understand context. By default this includes `.env`, `.env.local`, `credentials.json`, `secrets.yaml`, SSH keys if in workspace scope, and database connection strings.
+
+**MCP database access**: When you configure database MCP servers, SQL query results — including full table contents with customer names, emails, and addresses — are sent to Anthropic as part of Claude's context. Never connect production databases.
+
+**Shell command output**: Bash command outputs including the results of `env`, `printenv`, and any command that dumps environment variables are included in context.
+
+## Configuring file exclusions
+
+Use `permissions.deny` in `.claude/settings.json` to block Claude from reading sensitive files:
+
+```json
+{
+  "permissions": {
+    "deny": [
+      "Read(./.env*)",
+      "Edit(./.env*)",
+      "Write(./.env*)",
+      "Bash(cat .env*)",
+      "Bash(head .env*)",
+      "Read(./secrets/**)",
+      "Read(./**/credentials*)",
+      "Read(./**/*.pem)",
+      "Read(./**/*.key)",
+      "Read(./**/service-account*.json)"
+    ]
+  }
+}
+```
+
+<Note>
+The `excludePatterns` and `ignorePatterns` settings were deprecated in October 2025. Use `permissions.deny` instead.
+</Note>
+
+## GDPR compliance considerations
+
+GDPR compliance for Claude Code depends on your data classification and how you use it:
+
+**Key questions to address with your legal team**:
+
+- Are you processing EU residents' personal data through Claude Code?
+- What is your lawful basis for processing (legitimate interest, contract, consent)?
+- Do you have a Data Processing Agreement with Anthropic for your use case?
+- What are your data subject access and deletion obligations?
+
+**Practical controls available**:
+
+| Control | How to implement |
+|---|---|
+| Minimize data sent | Use `permissions.deny` to exclude PII-containing files |
+| Reduce retention | Opt out of training (Tier 2) or use commercial/enterprise API (Tiers 3-4) |
+| Disable training entirely | Enterprise API or Team plan — no opt-out required |
+| Zero retention | Enterprise agreement with ZDR-configured API keys |
+| Audit data flows | Review what MCP servers return before connecting them |
+
+## Team and enterprise data controls
+
+<CardGroup cols={2}>
+  <Card title="Development environment" icon="code">
+    Use training opt-out (Tier 2) plus `permissions.deny` exclusions plus anonymized development data. Never use real production data in development with Claude Code.
+  </Card>
+  <Card title="Staging environment" icon="server">
+    Consider Enterprise API (Tier 3) if handling real user data, even in staging. MCP database results are indistinguishable from production data once in Claude's context.
+  </Card>
+  <Card title="Production environment" icon="shield">
+    Never connect Claude Code directly to production systems. If production access is required for debugging, use a read-only replica with anonymized data and ZDR-configured API keys.
+  </Card>
+  <Card title="Regulated industries" icon="building">
+    HIPAA, PCI-DSS, and FedRAMP require ZDR plus a BAA. Run `/security-audit` to get a compliance-focused posture assessment before deploying in regulated workflows.
+  </Card>
+</CardGroup>
+
+### Enterprise evaluation checklist
+
+- [ ] Data classification policy exists for your organization
+- [ ] API tier matches data sensitivity requirements
+- [ ] Team trained on privacy controls and data flow
+- [ ] Incident response plan for potential data exposure events
+- [ ] Legal and compliance review completed
+- [ ] MCP server data flows documented and reviewed
+
+## See also
+
+<CardGroup cols={2}>
+  <Card title="Security Hardening" icon="shield" href="/security/security-hardening">
+    MCP vetting, injection defense, and the hook stack that prevents sensitive data from reaching Claude's context in the first place.
+  </Card>
+  <Card title="Sandbox Isolation" icon="box" href="/security/sandbox-isolation">
+    Isolate Claude Code in Docker or cloud sandboxes to limit the filesystem and network scope of data exposure.
+  </Card>
+  <Card title="Threat Database" icon="database" href="/security/threat-database">
+    CVE-mapped vulnerabilities including data leakage CVEs and MCP server exfiltration patterns.
+  </Card>
+  <Card title="MCP Servers" icon="server" href="/workflows/mcp-servers">
+    Configuring MCP servers with read-only credentials and minimal data access scope.
+  </Card>
+</CardGroup>

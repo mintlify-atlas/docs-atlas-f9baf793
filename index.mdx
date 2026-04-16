@@ -1,97 +1,117 @@
 ---
-title: "Introduction"
-description: "Welcome to the new home for your documentation"
+title: "Claude Code Ultimate Guide"
+description: "The most comprehensive reference for Claude Code — from first install to production agentic workflows, security hardening, and team deployment."
 ---
 
-## Setting up
+Claude Code Ultimate Guide is a community-authored, production-tested reference built from 6 months of daily practice with Anthropic's Claude Code CLI. It covers everything from initial setup and core mental models to multi-agent architectures, threat intelligence, and CI/CD integration — with 228 ready-to-use templates and a 271-question quiz to validate your understanding.
 
-Get your documentation site up and running in minutes.
-
-<Card
-  title="Start here"
-  icon="rocket"
-  href="/quickstart"
-  horizontal
->
-  Follow our three step quickstart guide.
-</Card>
-
-## Make it yours
-
-Design a docs site that looks great and empowers your users.
-
-<Columns cols={2}>
-  <Card
-    title="Edit locally"
-    icon="pen-to-square"
-    href="/development"
-  >
-    Edit your docs locally and preview them in real time.
+<CardGroup cols={2}>
+  <Card title="Quickstart" icon="rocket" href="/quickstart">
+    Install Claude Code and run your first agentic workflow in minutes.
   </Card>
-  <Card
-    title="Customize your site"
-    icon="palette"
-    href="/essentials/settings"
-  >
-    Customize the design and colors of your site to match your brand.
+  <Card title="Learning Paths" icon="map" href="/learning-paths">
+    Structured paths for Junior, Senior, Power User, and PM roles.
   </Card>
-    <Card
-    title="Set up navigation"
-    icon="map"
-    href="/essentials/navigation"
-  >
-    Organize your docs to help users find what they need and succeed with your product.
+  <Card title="Architecture" icon="sitemap" href="/core/architecture">
+    Understand how Claude Code works internally — context flow, tool orchestration, memory.
   </Card>
-  <Card
-    title="API documentation"
-    icon="terminal"
-    href="/api-reference/introduction"
-  >
-    Auto-generate API documentation from OpenAPI specifications.
+  <Card title="Security Hardening" icon="shield" href="/security/security-hardening">
+    The only guide with 24 CVEs and 655 malicious skills catalogued.
   </Card>
-</Columns>
+</CardGroup>
 
-## Create beautiful pages
+## What's inside
 
-Everything you need to create world-class documentation.
+<CardGroup cols={3}>
+  <Card title="228 Templates" icon="copy" href="/examples/overview">
+    Agents, slash commands, hooks, skills, and GitHub Actions — all annotated with explanations.
+  </Card>
+  <Card title="41 Diagrams" icon="chart-network" href="/core/architecture">
+    Mermaid diagrams covering architecture, multi-agent patterns, security, and cost optimization.
+  </Card>
+  <Card title="271-Question Quiz" icon="circle-question" href="/quiz/overview">
+    Test your knowledge across 9 categories with instant feedback and doc links.
+  </Card>
+  <Card title="MCP Server" icon="plug" href="/mcp-server/overview">
+    Query the guide from any Claude session via the npx-ready MCP server.
+  </Card>
+  <Card title="Agentic Workflows" icon="robot" href="/workflows/agents-and-subagents">
+    Multi-agent coordination, hooks automation, and advanced workflow patterns.
+  </Card>
+  <Card title="Threat Database" icon="triangle-exclamation" href="/security/threat-database">
+    24 CVE-mapped vulnerabilities and 655 malicious skills tracked and categorized.
+  </Card>
+</CardGroup>
 
-<Columns cols={2}>
-  <Card
-    title="Write with MDX"
-    icon="pen-fancy"
-    href="/essentials/markdown"
-  >
-    Use MDX to style your docs pages.
-  </Card>
-  <Card
-    title="Code samples"
-    icon="code"
-    href="/essentials/code"
-  >
-    Add sample code to demonstrate how to use your product.
-  </Card>
-  <Card
-    title="Images"
-    icon="image"
-    href="/essentials/images"
-  >
-    Display images and other media.
-  </Card>
-  <Card
-    title="Reusable snippets"
-    icon="recycle"
-    href="/essentials/reusable-snippets"
-  >
-    Write once and reuse across your docs.
-  </Card>
-</Columns>
+## Choose your path
 
-## Need inspiration?
+<Tabs>
+  <Tab title="Junior Developer">
+    Start with the foundations and work your way up to custom agents.
 
-<Card
-  title="See complete examples"
-  icon="stars"
-  href="https://mintlify.com/customers"
->
-  Browse our showcase of exceptional documentation sites.
-</Card>
+    <Steps>
+      <Step title="Install and configure">
+        Follow the [Quickstart](/quickstart) to install Claude Code and create your first `CLAUDE.md`.
+      </Step>
+      <Step title="Learn core concepts">
+        Read [Architecture](/core/architecture) to understand context flow and memory management.
+      </Step>
+      <Step title="Build your first workflow">
+        Use the [TDD workflow guide](/workflows/agents-and-subagents) to write tests first with AI assistance.
+      </Step>
+      <Step title="Reference daily">
+        Keep the [Cheat Sheet](/cheatsheet) bookmarked for daily essentials.
+      </Step>
+    </Steps>
+  </Tab>
+  <Tab title="Senior Developer">
+    Go deep on methodologies, hooks, and production patterns.
+
+    <Steps>
+      <Step title="Master context management">
+        Learn the [Context Management](/core/context-management) thresholds and compact strategies.
+      </Step>
+      <Step title="Implement methodologies">
+        Choose the right approach from [TDD, SDD, BDD, and GSD](/core/methodologies).
+      </Step>
+      <Step title="Automate with hooks">
+        Set up [event-driven automation](/workflows/hooks-and-automation) for your workflow.
+      </Step>
+      <Step title="Integrate into CI/CD">
+        See the [DevOps & SRE guide](/ops/devops-sre) for pipeline integration.
+      </Step>
+    </Steps>
+  </Tab>
+  <Tab title="Power User">
+    Master multi-agent coordination, security, and observability.
+
+    <Steps>
+      <Step title="Understand multi-agent patterns">
+        Read [Multi-Agent Patterns](/workflows/multi-agent-patterns) covering Agent Teams, dual-instance, and parallel workflows.
+      </Step>
+      <Step title="Harden your security posture">
+        Run a full audit with the [Security Hardening](/security/security-hardening) guide and [Threat Database](/security/threat-database).
+      </Step>
+      <Step title="Add observability">
+        Set up cost tracking and session monitoring with the [Observability guide](/ops/observability).
+      </Step>
+      <Step title="Deploy team-wide">
+        Use [Team Adoption](/ops/team-adoption) strategies and the MCP server for shared access.
+      </Step>
+    </Steps>
+  </Tab>
+</Tabs>
+
+## Golden rules
+
+<Note>
+  **Context pressure changes behavior.** At 70% context fill, Claude loses precision. At 85%, hallucinations increase. At 90%+, responses become erratic. Use `/compact` at 70% and `/clear` at 90%+.
+</Note>
+
+<Warning>
+  **Never approve MCPs from unknown sources.** 24 CVEs have been identified in the Claude Code ecosystem. 655 malicious skills are tracked in the supply chain. MCP servers can read and write your codebase. [See the vetting workflow →](/security/security-hardening)
+</Warning>
+
+<Tip>
+  **Start simple, scale smart.** Begin with a basic `CLAUDE.md` and a few commands. Test for two weeks. Add agents and skills only when the need is proven. See [Learning Paths](/learning-paths) for the phased approach.
+</Tip>

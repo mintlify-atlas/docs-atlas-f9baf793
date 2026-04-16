@@ -1,0 +1,297 @@
+---
+title: "How Claude Code Works Internally"
+description: "A technical deep-dive into Claude Code's master loop, tool arsenal, context budget, sub-agent isolation, and permission model — with real architecture insights."
+---
+
+Claude Code is not a new AI model. It is an orchestration layer that wraps Claude (Opus, Sonnet, or Haiku) with the ability to read files, run shell commands, navigate repositories, and spawn sub-agents — all within a continuous loop until a task is complete. Understanding this architecture helps you write better prompts, avoid common failure modes, and build more effective workflows.
+
+## The master loop
+
+At its core, Claude Code runs a remarkably simple control structure. There is no intent classifier, no task router, no RAG pipeline, and no DAG orchestrator. The model itself decides when to call tools, which tools to call, and when it is done.
+
+```text
+while (claude_response.has_tool_call):
+    result = execute_tool(tool_call)
+    claude_response = send_to_claude(result)
+return claude_response.text
+```
+
+Every action Claude takes — reading a file, running a test, editing code — follows this pattern. The agentic loop continues until Claude returns a text response with no further tool calls.
+
+<Note>
+This design is intentional. Fewer components mean fewer failure modes. Claude's reasoning is more effective than hand-coded heuristics, and the loop is easy to debug: you can see exactly what happened and why at each step.
+</Note>
+
+### Why this architecture matters for you
+
+Because there is no rigid pipeline between you and the model, Claude can adapt its strategy mid-task. It can read a file, discover an unexpected structure, revise its plan, and proceed — all within a single session. The tradeoff is that the quality of Claude's reasoning directly determines the quality of its actions. Good context engineering (clear CLAUDE.md files, focused prompts, scoped tasks) is how you shape that reasoning.
+
+## The tool arsenal
+
+Claude Code has exactly eight core tools. Every capability you observe — file editing, test running, codebase search — flows through one of these.
+
+| Tool | Purpose | Key behavior |
+|------|---------|--------------|
+| `Bash` | Execute shell commands | Universal adapter; runs any CLI tool, script, or pipeline |
+| `Read` | Read file contents | Max 2,000 lines; handles truncation gracefully |
+| `Edit` | Modify existing files | Diff-based; requires an exact match on the target string |
+| `Write` | Create or overwrite files | Must read first if the file already exists |
+| `Grep` | Search file contents | Ripgrep-based regex search; replaced an earlier RAG/embedding approach |
+| `Glob` | Find files by pattern | Path matching, sorted by modification time |
+| `Task` | Spawn sub-agents | Isolated context, depth-1 limit; only the summary returns |
+| `TodoWrite` | Track progress | Structured task management visible in the UI |
+
+<Note>
+**On search strategy**: Early Claude Code versions experimented with Voyage embeddings for semantic code search. Anthropic switched to ripgrep-based search after benchmarks showed better performance and lower operational complexity — no index to synchronize and no external embedding provider dependency. This "search, don't index" philosophy trades some latency for simplicity and security.
+</Note>
+
+Bash is the most important tool to understand. It is Claude's swiss-army knife: it can run any CLI tool, chain commands with pipes, execute scripts, and access full system state. The model has been trained on massive amounts of shell data, making it highly effective at using Bash as a universal adapter when the specialized tools are not a precise fit.
+
+### Extended tool ecosystem
+
+Beyond the eight native tools, Claude Code can use MCP (Model Context Protocol) servers for specialized capabilities:
+
+<AccordionGroup>
+  <Accordion title="Recommended MCP servers">
+    | Server | Use case |
+    |--------|---------|
+    | **Serena** | Symbol-aware code navigation and session memory |
+    | **Context7** | Official library documentation lookup |
+    | **Sequential** | Structured multi-step reasoning |
+    | **Playwright** | Browser automation and end-to-end testing |
+    | **grepai** | Semantic search and call graph analysis (Ollama-based) |
+  </Accordion>
+  <Accordion title="Search tool selection">
+    | Search need | Native tool | MCP alternative | When to escalate |
+    |-------------|-------------|-----------------|------------------|
+    | Exact text | `Grep` (ripgrep) | — | Never — fastest option |
+    | Function name | `Grep` | Serena `find_symbol` | Multi-file refactoring |
+    | Search by meaning | — | grepai `search` | When you don't know the exact text |
+    | Call graph | — | grepai `trace_callers` | Dependency analysis |
+    | Structural patterns | — | ast-grep plugin | Large migrations (50k+ lines) |
+
+    Start with `Grep` for the vast majority of searches. Escalate to specialized tools only when `Grep` is not precise enough.
+  </Accordion>
+</AccordionGroup>
+
+## Memory types and context flow
+
+Claude Code shares a single ~200K token context window across everything that happens in a session. Understanding how that budget is allocated is essential for long-running tasks.
+
+```text
+┌──────────────────────────────────────────────────────┐
+│              CONTEXT BUDGET (~200K tokens)           │
+├──────────────────────────────────────────────────────┤
+│  System prompt                        (~5–15K)       │
+│  • Tool definitions                                  │
+│  • Safety instructions                               │
+│  • Behavioral guidelines                             │
+├──────────────────────────────────────────────────────┤
+│  CLAUDE.md files                      (~1–10K)       │
+│  • Global ~/.claude/CLAUDE.md                        │
+│  • Project ./CLAUDE.md                               │
+│  • Path-scoped modules                               │
+├──────────────────────────────────────────────────────┤
+│  Conversation history                 (variable)     │
+│  • Your prompts and Claude's responses               │
+│  • Tool call records                                 │
+├──────────────────────────────────────────────────────┤
+│  Tool results                         (variable)     │
+│  • File contents from Read                           │
+│  • Command output from Bash                          │
+│  • Search results from Grep                          │
+├──────────────────────────────────────────────────────┤
+│  Reserved for response                (~40–45K)      │
+│  • Claude's thinking and generated code              │
+└──────────────────────────────────────────────────────┘
+  Usable ≈ Total − System − Reserved ≈ 140–150K tokens
+```
+
+### The three memory types
+
+<AccordionGroup>
+  <Accordion title="In-context memory (session)">
+    Everything in the active context window: your conversation history, file reads, tool results, and inline instructions. This memory is fast and rich but ephemeral — it disappears when the session ends. Large file reads and verbose tool outputs are the primary consumers of in-context budget.
+  </Accordion>
+  <Accordion title="CLAUDE.md (persistent configuration)">
+    Markdown files loaded at session start that encode project conventions, architecture decisions, and behavioral rules. This is your primary mechanism for persistent memory. Changes to CLAUDE.md survive session boundaries.
+
+    The three CLAUDE.md locations, loaded in order:
+    - `~/.claude/CLAUDE.md` — global defaults for all projects
+    - `./CLAUDE.md` — project-level configuration
+    - Path-scoped modules (e.g., `src/api/CLAUDE-api.md`) — subsystem rules loaded on demand
+  </Accordion>
+  <Accordion title="MCP state (server-managed)">
+    MCP servers like Serena can maintain their own persistent state across sessions — symbol indexes, cached lookups, session notes. This state lives outside Claude's context window and is retrieved via tool calls only when needed, making it a form of just-in-time memory that does not consume context budget unless explicitly accessed.
+  </Accordion>
+</AccordionGroup>
+
+### Auto-compaction thresholds
+
+When context usage crosses a threshold, Claude Code automatically summarizes older conversation turns to free space. The exact threshold varies by client:
+
+| Source | Reported threshold |
+|--------|-------------------|
+| VS Code extension | ~75% usage |
+| CLI version | 1–5% remaining |
+| User-triggered `/compact` | Anytime |
+
+<Warning>
+Research confirms that **LLM performance drops 50–70% on complex tasks** as context grows from 1K to 32K tokens. Auto-compaction compresses older turns but loses nuance in the process. The community consensus is to use `/compact` manually at logical breakpoints rather than waiting for auto-compaction to trigger at 90%+.
+</Warning>
+
+**Recommended strategy by context level:**
+
+| Context level | Recommended action |
+|---------------|-------------------|
+| 0–50% | No action needed |
+| 50–70% | Monitor — plan to wrap up or compact soon |
+| 70–85% | Trigger manual `/compact` at the next logical pause |
+| 85%+ | Force handoff or `/clear` — severe quality degradation likely |
+
+## Sub-agent architecture
+
+The `Task` tool spawns sub-agents for parallel or isolated work. Each sub-agent gets its own fresh context window, has access to all tools except `Task` itself (preventing recursive spawning), and returns only a text summary to the main agent.
+
+```text
+MAIN AGENT (full context)
+    │
+    │  Task("Explore authentication patterns")
+    │
+    ▼
+SUB-AGENT (own fresh context)
+  • Receives: task description only
+  • Has access to: Read, Bash, Grep, Glob, Edit, Write
+  • CANNOT spawn further sub-agents (depth = 1)
+  • Returns: summary text only
+    │
+    ▼
+"Found 3 auth patterns: JWT in auth.ts, session in..."
+(Only this summary enters the main context)
+```
+
+<Note>
+The depth-1 limit on sub-agents is intentional. Allowing unlimited nesting would create recursive resource explosion, unpredictable token costs, and debugging nightmares. A single level of delegation preserves the benefits of isolation while keeping the system tractable.
+</Note>
+
+**Specialized sub-agent types** are available via the `subagent_type` parameter:
+
+| Type | Purpose | Tools available |
+|------|---------|-----------------|
+| `Explore` | Codebase exploration | All read-only tools |
+| `Plan` | Architecture planning | All except Edit and Write |
+| `Bash` | Command execution | Bash only |
+| `general-purpose` | Complex multi-step work | All tools |
+
+**Use sub-agents when:**
+- Searching large codebases (keeps main context clean)
+- Running parallel explorations (multiple searches simultaneously)
+- Doing risky or exploratory work (errors don't pollute main context)
+
+## Permission and security model
+
+Claude Code has a four-layer security model that controls what actions Claude can take without confirmation.
+
+<Steps>
+  <Step title="Interactive prompts (Layer 1)">
+    The default behavior. For any tool call that isn't covered by an explicit rule, Claude presents a prompt: `[Allow once] [Allow always] [Deny] [Edit command]`. This is the fallback for anything not pre-authorized.
+  </Step>
+  <Step title="Allow/deny rules in settings.json (Layer 2)">
+    Declarative rules that pre-authorize or block specific tool patterns without prompting.
+
+    ```json
+    {
+      "permissions": {
+        "allow": ["Bash(npm run *)", "Bash(git *)", "Edit(src/**)"],
+        "ask":   ["Bash(git push *)"],
+        "deny":  ["Read(.env)", "Bash(rm -rf *)"]
+      }
+    }
+    ```
+
+    Rules follow the format `Tool` or `Tool(specifier)`. Deny rules always win — they cannot be overridden by allow or ask rules at any scope.
+  </Step>
+  <Step title="Hooks (Layer 3)">
+    Programmatic control before and after tool execution. Hooks can block execution (exit code 2), modify parameters (return modified JSON), or log actions for auditing.
+
+    ```json
+    {
+      "hooks": {
+        "PreToolUse": [{
+          "matcher": "Bash",
+          "hooks": [{ "type": "command", "command": "/path/to/validate.sh" }]
+        }]
+      }
+    }
+    ```
+  </Step>
+  <Step title="Sandbox mode (Layer 4)">
+    OS-level process isolation using platform-native primitives. Filesystem writes are restricted to the current working directory; network is routed through a SOCKS5 proxy with domain filtering.
+
+    | Platform | Mechanism |
+    |----------|-----------|
+    | macOS | Seatbelt (TrustedBSD MAC) |
+    | Linux / WSL2 | bubblewrap (namespaces + seccomp) |
+    | WSL1 | Not supported |
+    | Windows | Planned |
+
+    Enable with `"sandbox": { "enabled": true }` in settings.json.
+  </Step>
+</Steps>
+
+### Permission modes
+
+The `permissions.defaultMode` setting controls the base behavior for all sessions:
+
+| Mode | Behavior | Best for |
+|------|---------|---------|
+| `default` | Prompt for anything without a rule | Most interactive development |
+| `acceptEdits` | Auto-approve file edits; prompt for Bash | Faster editing workflows |
+| `plan` | Read-only; no edits or commands | Architecture exploration |
+| `bypassPermissions` | Skip all prompts (dangerous) | Fully automated CI pipelines |
+
+### Dangerous pattern detection
+
+Claude Code automatically flags certain patterns for extra scrutiny regardless of allow rules:
+
+| Pattern | Risk |
+|---------|------|
+| `rm -rf` | Destructive deletion |
+| `sudo` | Privilege escalation |
+| `curl \| sh` | Remote code execution |
+| `git push --force` | History destruction |
+| `DROP TABLE` | Data destruction |
+
+These patterns are detected through model training, not an explicit blocklist, so the behavior is probabilistic rather than guaranteed.
+
+## Philosophy: less scaffolding, more model
+
+The core design principle of Claude Code is to trust the model's reasoning rather than build complex orchestration systems around it. This means:
+
+- No intent classifier deciding what Claude "means to do"
+- No routing layer determining which agent handles a request
+- No DAG constraining the sequence of operations
+- No planner/executor split requiring separate models
+
+The simplicity is the feature. When something goes wrong, you can see exactly what happened: which tool was called, what it returned, how Claude responded. There are no hidden layers to debug.
+
+<Tip>
+The practical implication: invest in context quality (clear CLAUDE.md files, focused task descriptions, explicit conventions) rather than complex wrapper tooling. Better context produces better reasoning produces better output. This is where the leverage is.
+</Tip>
+
+## Next steps
+
+<CardGroup cols={2}>
+  <Card title="Context management" icon="layers" href="/core/context-management">
+    Deep-dive into context budgets, compaction strategies, and CLAUDE.md best practices.
+  </Card>
+  <Card title="Settings reference" icon="sliders" href="/core/settings-reference">
+    Complete reference for settings.json configuration and environment variables.
+  </Card>
+  <Card title="Hooks and automation" icon="webhook" href="/workflows/hooks-and-automation">
+    Use PreToolUse and PostToolUse hooks to build automated guardrails and audit trails.
+  </Card>
+  <Card title="Agents and sub-agents" icon="sitemap" href="/workflows/agents-and-subagents">
+    Patterns for orchestrating parallel work and managing multi-agent sessions.
+  </Card>
+</CardGroup>

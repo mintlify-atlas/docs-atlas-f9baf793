@@ -1,80 +1,140 @@
 ---
-title: "Quickstart"
-description: "Start building awesome documentation in minutes"
+title: "Get Started with Claude Code"
+description: "Install Claude Code, create your first CLAUDE.md file, run your first agentic workflow, and configure the MCP server — all in under 10 minutes."
 ---
 
-## Get started in three steps
+Claude Code is Anthropic's CLI tool for AI-assisted development. It runs in your terminal, reads your codebase, and executes multi-step tasks — writing tests, refactoring code, reviewing PRs, and more — with your approval at each step. This quickstart gets you from zero to a working session.
 
-Get your documentation site running locally and make your first customization.
+## Prerequisites
 
-### Step 1: Set up your local environment
+- Node.js 18 or later
+- An Anthropic API key (or Claude Max/Pro subscription for included access)
 
-<AccordionGroup>
-  <Accordion icon="copy" title="Clone your docs locally">
-    During the onboarding process, you created a GitHub repository with your docs content if you didn't already have one. You can find a link to this repository in your [dashboard](https://dashboard.mintlify.com).
-    
-    To clone the repository locally so that you can make and preview changes to your docs, follow the [Cloning a repository](https://docs.github.com/en/repositories/creating-and-managing-repositories/cloning-a-repository) guide in the GitHub docs.
-  </Accordion>
-  <Accordion icon="rectangle-terminal" title="Start the preview server">
-    1. Install the Mintlify CLI: `npm i -g mint`
-    2. Navigate to your docs directory and run: `mint dev`
-    3. Open `http://localhost:3000` to see your docs live!
-    
-    <Tip>Your preview updates automatically as you edit files.</Tip>
-  </Accordion>
-</AccordionGroup>
+## Install Claude Code
 
-### Step 2: Deploy your changes
+<CodeGroup>
 
-<AccordionGroup>
-  <Accordion icon="github" title="Install our GitHub app">
-    Install the Mintlify GitHub app from your [dashboard](https://dashboard.mintlify.com/settings/organization/github-app).
-    
-    Our GitHub app automatically deploys your changes to your docs site, so you don't need to manage deployments yourself.
-</Accordion>
-<Accordion icon="palette" title="Update your site name and colors">
-    For a first change, let's update the name and colors of your docs site.
+```bash npm
+npm install -g @anthropic-ai/claude-code
+```
 
-    1. Open `docs.json` in your editor.
-    2. Change the `"name"` field to your project name.
-    3. Update the `"colors"` to match your brand.
-    4. Save and see your changes instantly at `http://localhost:3000`.
+```bash Homebrew (macOS)
+brew install claude-code
+```
 
-    <Tip>Try changing the primary color to see an immediate difference!</Tip>
-  </Accordion>
-</AccordionGroup>
+</CodeGroup>
 
-### Step 3: Go live
+Verify the installation:
 
-<Accordion icon="rocket" title="Publish your docs">
-  1. Commit and push your changes.
-  2. Your docs will update and be live in moments!
-</Accordion>
+```bash
+claude --version
+```
+
+## Start your first session
+
+Navigate to your project directory and start Claude Code:
+
+```bash
+cd your-project
+claude
+```
+
+Claude Code will read your directory structure. Try a simple first task:
+
+```
+What files are in this project and what does it do?
+```
+
+## Create a CLAUDE.md file
+
+`CLAUDE.md` is your project's persistent instruction file. Claude reads it at the start of every session. Create one now:
+
+<Steps>
+  <Step title="Create CLAUDE.md in your project root">
+    ```bash
+    touch CLAUDE.md
+    ```
+  </Step>
+  <Step title="Add your project context">
+    ```markdown
+    # Project Context
+
+    ## Tech stack
+    - Runtime: Node.js 20
+    - Framework: Express
+    - Database: PostgreSQL
+    - Test runner: Vitest
+
+    ## Conventions
+    - Use TypeScript strict mode
+    - Write tests before implementation (TDD)
+    - All public functions must have JSDoc comments
+
+    ## Commands
+    - `npm test` — run tests
+    - `npm run build` — compile TypeScript
+    - `npm run lint` — ESLint check
+    ```
+  </Step>
+  <Step title="Verify Claude reads it">
+    Start a new session. Claude will automatically load CLAUDE.md at startup and apply your conventions.
+  </Step>
+</Steps>
+
+## Run the interactive onboarding
+
+For a personalized guided tour with no additional setup, run this in any Claude Code session:
+
+```bash
+claude "Fetch and follow the onboarding instructions from: https://raw.githubusercontent.com/FlorianBruniaux/claude-code-ultimate-guide/main/tools/onboarding-prompt.md"
+```
+
+This activates a personalized onboarding that asks about your role, experience, and goals — then builds a custom learning path from the guide.
+
+## Set up the MCP server (optional)
+
+Add this to `~/.claude.json` to query the full guide from any Claude session:
+
+```json
+{
+  "mcpServers": {
+    "claude-code-guide": {
+      "type": "stdio",
+      "command": "npx",
+      "args": ["-y", "claude-code-ultimate-guide-mcp"]
+    }
+  }
+}
+```
+
+Then ask Claude: `Use the claude-code-guide MCP server. What are the golden rules?`
+
+## Context management from day one
+
+<Warning>
+At 70% context fill, Claude loses precision. At 90%+, responses become erratic. Run `/compact` when you see the context bar pass 70%, and `/clear` at 90%+.
+</Warning>
+
+| Context level | Action |
+|--------------|--------|
+| 0–50% | Work freely |
+| 50–70% | Wrap up current task |
+| 70–90% | Run `/compact` |
+| 90%+ | Run `/clear` — mandatory |
 
 ## Next steps
 
-Now that you have your docs running, explore these key features:
-
 <CardGroup cols={2}>
-
-<Card title="Write Content" icon="pen-to-square" href="/essentials/markdown">
-  Learn MDX syntax and start writing your documentation.
-</Card>
-
-<Card title="Customize style" icon="palette" href="/essentials/settings">
-  Make your docs match your brand perfectly.
-</Card>
-
-<Card title="Add code examples" icon="square-code" href="/essentials/code">
-  Include syntax-highlighted code blocks.
-</Card>
-
-<Card title="API documentation" icon="code" href="/api-reference/introduction">
-  Auto-generate API docs from OpenAPI specs.
-</Card>
-
+  <Card title="Learning Paths" icon="map" href="/learning-paths">
+    Structured paths for Junior, Senior, Power User, and DevOps roles.
+  </Card>
+  <Card title="Architecture" icon="sitemap" href="/core/architecture">
+    Understand the master loop, context flow, and memory types.
+  </Card>
+  <Card title="Templates Library" icon="copy" href="/examples/overview">
+    228 production-ready agents, commands, hooks, and GitHub Actions.
+  </Card>
+  <Card title="Security Hardening" icon="shield" href="/security/security-hardening">
+    MCP vetting workflow and injection defense before you go to production.
+  </Card>
 </CardGroup>
-
-<Note>
-  **Need help?** See our [full documentation](https://mintlify.com/docs) or join our [community](https://mintlify.com/community).
-</Note>

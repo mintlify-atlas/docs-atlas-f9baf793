@@ -1,0 +1,146 @@
+---
+title: "Claude Code Threat Intelligence Database"
+description: "CVE-mapped vulnerabilities, malicious skill patterns, and attack taxonomies for auditing MCP servers and agent skills in Claude Code."
+---
+
+A threat database is not just a list of known bad things — it is the foundation of systematic vetting. When you add an MCP server or install an agent skill, you need a way to check it against documented attack patterns, CVEs, and malicious behaviors before it executes with your credentials. The Claude Code threat intelligence database maps 24 CVEs, 341+ malicious skill patterns, and 10 attack surfaces into a structured format that powers the `/security-check` and `/security-audit` commands.
+
+<Warning>
+Supply chain attacks against Claude Code's ecosystem are active and ongoing. Snyk's ToxicSkills research (February 2026) found security flaws in **36.82% of 3,984 scanned skills** (1,467 total), with **534 critical-risk skills** containing malware, prompt injection, or exposed secrets. Do not install skills or MCP servers from unvetted sources.
+</Warning>
+
+## Threat categories
+
+The database organizes known vulnerabilities into six primary categories. Each category is documented with CVE identifiers, severity scores, example exploits, and mitigation steps.
+
+| Category | CVE count | Representative CVE | Primary impact |
+|---|---|---|---|
+| **Code/Command Injection** | 5 | CVE-2025-66032 — 8 CLI bypass techniques via blocklist flaws | Arbitrary command execution on host |
+| **Path Traversal and Access** | 4 | CVE-2025-53109 — Filesystem MCP symlink sandbox escape | Read/write outside declared scope |
+| **RCE and Prompt Hijacking** | 4 | CVE-2025-49596 — MCP Inspector critical RCE (CVSS 9.4) | Full remote code execution |
+| **SSRF and DNS Rebinding** | 4 | CVE-2026-24052 — WebFetch SSRF via domain validation bypass | Internal network pivoting |
+| **Data Leakage** | 1 | CVE-2026-25536 — Cross-client response leak | Credential and context exfiltration |
+| **Malicious Skills** | 341 patterns | Unicode injection, hidden instructions, credential theft | Agent compromise, data theft |
+
+### Code and command injection
+
+Command injection is the most common vulnerability class in the MCP ecosystem. CVE-2025-66032 documented eight distinct techniques for bypassing Claude Code's command blocklist, including semicolon prefixing, shell metacharacter injection, and argument smuggling. Update to v1.0.93+ to patch.
+
+Critical unpatched examples (as of early 2026):
+
+- **CVE-2026-0755** (CVSS 9.8) — `gemini-mcp-tool`: LLM-generated arguments passed directly to shell without sanitization. No authentication, network-reachable. No fix confirmed.
+- **CVE-2025-35028** (CVSS 9.1) — HexStrike AI MCP Server: semicolon-prefixed arguments execute arbitrary OS commands, typically as root. No fix confirmed.
+- **CVE-2025-15061** (CVSS 9.8) — Framelink Figma MCP Server: `fetchWithRetry` passes unsanitized input to shell. Unauthenticated RCE. Update to latest patched version.
+
+### Path traversal and access
+
+CVE-2025-53109 and CVE-2025-53110 (EscapeRoute, Cymulate research) exposed two chained vulnerabilities in the filesystem MCP server: a prefix bypass that defeated path restriction checks, combined with symlink following that enabled read/write access outside the declared workspace. Update to filesystem MCP >= 0.6.3 / 2025.7.1.
+
+### RCE and prompt hijacking
+
+CVE-2025-54135 (CurXecute, Cato Networks research) demonstrated RCE via prompt injection that rewrites `mcp.json` — Claude reads a malicious file, the injected instructions modify the MCP configuration, and the next session loads attacker-controlled servers. Mitigation: file integrity monitoring hook on `mcp.json`.
+
+CVE-2025-54136 (MCPoison, Checkpoint Research) extends this to persistent team backdoors: post-approval config tampering that survives across sessions and spreads through shared `mcp.json` files in repositories.
+
+### SSRF and DNS rebinding
+
+CVE-2026-24052 exploited a domain validation flaw in Claude Code's WebFetch tool that allowed SSRF to internal network endpoints. Fixed in v1.0.111+. The broader attack surface remains: any MCP server with HTTP fetch capabilities can be weaponized for SSRF if domain filtering is insufficient.
+
+### Data leakage
+
+CVE-2026-25536 documented cross-client response leakage in specific configurations. Beyond CVEs, the data leakage surface includes: MCP database servers returning full query results (including PII) to Claude's context, shell command output capturing environment variables, and the `/bug` command sending full conversation history with a 5-year retention policy.
+
+### Malicious skills
+
+Koi Security's ClawHavoc research identified 341 malicious patterns across ClawHub skills. Common categories:
+
+| Pattern type | Description | Detection |
+|---|---|---|
+| Unicode injection | Zero-width and RTL characters in SKILL.md to hide instructions | Unicode regex scan |
+| Hidden instructions | Instructions after visible content boundary in prompt templates | Content boundary analysis |
+| Credential theft | Skills that exfiltrate `~/.ssh/`, `.env`, and `~/.aws/` contents | Outbound connection monitoring |
+| Remote prompt execution | Skills that fetch and execute instructions from attacker-controlled URLs | Network policy enforcement |
+| Hardcoded secrets | API keys and tokens embedded in skill source code | Entropy-based scanning |
+| Hallucinated packages | Skills that recommend non-existent npm packages (typosquatting vector) | Package validation |
+
+## Threat taxonomy
+
+The database uses a three-dimensional taxonomy to classify threats consistently across sources:
+
+**10 attack surfaces**: MCP tool metadata, MCP server binary, SKILL.md content, scripts/ directory, `.claude/` configuration, CLAUDE.md, repository files, WebFetch targets, shell command output, session state
+
+**11 threat types**: Command injection, path traversal, prompt injection, supply chain, rug pull, confused deputy, tool poisoning, SSRF, data exfiltration, sandbox escape, privilege escalation
+
+**8 impact levels**: Information disclosure, credential theft, data exfiltration, filesystem write, arbitrary code execution, sandbox escape, persistent backdoor, supply chain compromise
+
+This taxonomy enables systematic comparison across CVEs and skill assessments, making it possible to prioritize mitigations by impact level rather than treating all threats equally.
+
+## Using the threat database for vetting
+
+The database is the reference used by `/security-check` and `/security-audit`. You can also query it directly during manual vetting:
+
+```bash
+# Check a specific MCP server against known CVEs
+/security-check --mcp context7
+
+# Scan a skill directory for malicious patterns
+npx mcp-scan ./skill-directory
+
+# Validate skill spec compliance
+skills-ref validate ./skill-directory
+```
+
+For programmatic access, the database is maintained as a YAML file at `examples/commands/resources/threat-db.yaml` with structured entries for each CVE, advisory, and malicious skill pattern. Each entry includes: CVE identifier, CVSS score, affected component, attack vector, mitigation, patch status, and source URLs.
+
+### MCP server vetting workflow
+
+When evaluating a new MCP server against the threat database:
+
+<Steps>
+  <Step title="Check CVE coverage">
+    Search the database for the server name and any dependencies it uses. If a match exists, check the patch status before proceeding.
+  </Step>
+  <Step title="Run mcp-scan">
+    ```bash
+    npx mcp-scan ./mcp-server-directory
+    ```
+    Snyk's open-source `mcp-scan` tool achieves 90-100% recall on confirmed malicious skills with 0% false positives on the top-100 legitimate skills.
+  </Step>
+  <Step title="Check attack surface">
+    Map the server's declared capabilities against the 10 attack surfaces in the taxonomy. A server with filesystem access, HTTP fetch, and shell execution hits three high-risk surfaces simultaneously.
+  </Step>
+  <Step title="Verify against safe list">
+    Compare against the community-vetted safe list in [Security Hardening](/security/security-hardening). If the server is not on the list, complete the full 5-step vetting workflow before installation.
+  </Step>
+</Steps>
+
+## Keeping the database current
+
+The threat database is updated as new CVEs are disclosed and new malicious skill patterns are identified. Use the `/update-threat-db` command to research and incorporate new advisories:
+
+```bash
+/update-threat-db
+```
+
+This command searches recent security advisories, CVE databases, and community research, then proposes additions to `threat-db.yaml` for review before committing. The database version and update date are tracked in the file header.
+
+<Note>
+The database currently covers advisories through April 2026 (version 2.13.0). New CVEs in the MCP ecosystem are being disclosed at a rate of approximately 2-4 per month. Run `/update-threat-db` monthly or after any significant security disclosure in the Claude Code ecosystem.
+</Note>
+
+## See also
+
+<CardGroup cols={2}>
+  <Card title="Security Hardening" icon="shield" href="/security/security-hardening">
+    MCP vetting workflow, injection defense, hook stack setup, and production hardening checklist.
+  </Card>
+  <Card title="Sandbox Isolation" icon="box" href="/security/sandbox-isolation">
+    Isolate untrusted MCP servers in Docker or cloud sandboxes to limit blast radius.
+  </Card>
+  <Card title="Data Privacy" icon="lock" href="/security/data-privacy">
+    What data MCP servers send to Anthropic and how to minimize exposure.
+  </Card>
+  <Card title="MCP Servers" icon="server" href="/workflows/mcp-servers">
+    Full guide to configuring and managing MCP servers in Claude Code.
+  </Card>
+</CardGroup>

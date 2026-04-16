@@ -1,0 +1,432 @@
+---
+title: "Monitoring Claude Code Sessions and Costs"
+description: "Track token usage, estimate costs, analyze session logs, and surface workflow inefficiencies across individual and team Claude Code usage."
+---
+
+Claude Code usage accumulates quickly in active development, and without visibility into what's happening, costs and inefficiencies grow silently. Observability serves two purposes here: cost awareness (knowing your approximate API spend before the invoice arrives) and behavioral insight (understanding which files Claude keeps re-reading, which commands fail repeatedly, and where your configuration has gaps). This guide covers the full stack — from a zero-dependency session logger to enterprise OpenTelemetry exports.
+
+## Why monitoring matters
+
+<CardGroup cols={2}>
+  <Card title="Cost awareness" icon="dollar-sign">
+    Estimate API spend before invoices arrive. Token estimates carry 15-25% variance, but daily trends are reliable enough for budgeting.
+  </Card>
+  <Card title="Workflow optimization" icon="gauge">
+    Surface inefficiencies: repeated reads of the same file, Bash commands that fail across sessions, heavy edit frequency on files without context documentation.
+  </Card>
+  <Card title="Team visibility" icon="users">
+    Aggregate usage for team budgeting, identify which projects consume the most tokens, and spot outlier sessions.
+  </Card>
+  <Card title="Audit trail" icon="shield">
+    Know which files Claude accessed, which commands it ran, and which URLs it fetched — the full record of what happened in each session.
+  </Card>
+</CardGroup>
+
+---
+
+## Session search and resume
+
+After weeks of use, finding past conversations becomes a real problem. Claude Code stores sessions locally at `~/.claude/projects/<project>/` as JSONL files.
+
+### Native commands
+
+| Command | Use case |
+|---------|----------|
+| `claude -c` / `claude --continue` | Resume most recent session |
+| `claude -r <id>` / `claude --resume <id>` | Resume specific session by ID |
+| `claude --resume` | Interactive session picker |
+
+### Recommended: session-search.sh
+
+A zero-dependency bash script optimized for speed, with ready-to-use resume commands in the output.
+
+```bash
+# Install
+cp examples/scripts/session-search.sh ~/.claude/scripts/cs
+chmod +x ~/.claude/scripts/cs
+echo "alias cs='~/.claude/scripts/cs'" >> ~/.zshrc
+source ~/.zshrc
+```
+
+```bash
+cs                          # List 10 most recent sessions (~15ms)
+cs "authentication"         # Single keyword search (~400ms)
+cs "Prisma migration"       # Multi-word AND search
+cs -n 20                    # Show 20 results
+cs -p myproject "bug"       # Filter by project name
+cs --since 7d               # Sessions from last 7 days
+cs --since today            # Today's sessions only
+cs --json "api" | jq .      # JSON output for scripting
+```
+
+Output includes the exact `claude --resume <id>` command to copy-paste:
+
+```
+2026-01-15 08:32 │ my-project             │ Implement OAuth flow for...
+  claude --resume 84287c0d-8778-4a8d-abf1-eb2807e327a8
+
+2026-01-14 21:13 │ other-project          │ Fix database migration...
+  claude --resume 1340c42e-eac5-4181-8407-cc76e1a76219
+```
+
+<Note>
+  Native `--resume` is tied to the absolute path of your project folder. If you move a project, Claude looks for sessions in a different directory. Manual migration: rename the encoded session directory in `~/.claude/projects/` to match the new path.
+</Note>
+
+---
+
+## Setting up session logging
+
+The session logger hook writes a structured JSONL entry for every tool call Claude makes. This is your foundation for cost tracking and behavioral analysis.
+
+<Steps>
+  <Step title="Install the logger hook">
+    ```bash
+    mkdir -p ~/.claude/hooks
+    cp examples/hooks/bash/session-logger.sh ~/.claude/hooks/
+    chmod +x ~/.claude/hooks/session-logger.sh
+    ```
+  </Step>
+
+  <Step title="Register in settings">
+    Add to `~/.claude/settings.json`:
+
+    ```json
+    {
+      "hooks": {
+        "PostToolUse": [
+          {
+            "type": "command",
+            "command": "~/.claude/hooks/session-logger.sh"
+          }
+        ]
+      }
+    }
+    ```
+  </Step>
+
+  <Step title="Verify installation">
+    Run a few Claude Code commands, then check that logs appear:
+
+    ```bash
+    ls ~/.claude/logs/
+    # Should see: activity-2026-01-14.jsonl
+
+    tail -5 ~/.claude/logs/activity-$(date +%Y-%m-%d).jsonl | jq .
+    ```
+  </Step>
+</Steps>
+
+### Log entry format
+
+Each entry is a JSON object:
+
+```json
+{
+  "timestamp": "2026-01-14T15:30:00Z",
+  "session_id": "1705234567-12345",
+  "tool": "Edit",
+  "file": "src/components/Button.tsx",
+  "project": "my-app",
+  "tokens": {
+    "input": 350,
+    "output": 120,
+    "total": 470
+  }
+}
+```
+
+### Configuration options
+
+| Environment variable | Default | Description |
+|---------------------|---------|-------------|
+| `CLAUDE_LOG_DIR` | `~/.claude/logs` | Where to store logs |
+| `CLAUDE_LOG_TOKENS` | `true` | Enable token estimation |
+| `CLAUDE_SESSION_ID` | auto-generated | Custom session identifier |
+
+---
+
+## Analyzing session data
+
+### Daily and weekly stats
+
+```bash
+# Copy the stats script
+cp examples/scripts/session-stats.sh ~/.local/bin/
+chmod +x ~/.local/bin/session-stats.sh
+
+session-stats.sh              # Today's summary
+session-stats.sh --range week # Last 7 days
+session-stats.sh --date 2026-01-14
+session-stats.sh --project my-app
+session-stats.sh --json       # Machine-readable output
+```
+
+Sample output:
+
+```
+═══════════════════════════════════════════════════════════
+        Claude Code Session Statistics - today
+═══════════════════════════════════════════════════════════
+
+Summary
+  Total operations:  127
+  Sessions:          3
+
+Token Usage
+  Input tokens:      45,230
+  Output tokens:     12,450
+  Total tokens:      57,680
+
+Estimated Cost (Sonnet rates)
+  Input:   $0.1357
+  Output:  $0.1868
+  Total:   $0.3225
+
+Tools Used
+  Edit: 45
+  Read: 38
+  Bash: 24
+  Grep: 12
+  Write: 8
+```
+
+### Reading logs for quality signals
+
+Token counts tell you how much you used Claude Code. JSONL logs tell you **how well your configuration is working** — if you know what to look for.
+
+Three patterns reliably signal that a skill, rule, or CLAUDE.md section needs updating:
+
+<AccordionGroup>
+  <Accordion title="Repeated reads of the same file">
+    If Claude reads the same file 3+ times in one session, the content it needs probably isn't where it expects to find it. Move the relevant context into a skill or CLAUDE.md section.
+
+    ```bash
+    # Files read more than 3x in recent sessions
+    jq -r 'select(.tool == "Read") | .file' ~/.claude/logs/activity-*.jsonl \
+      | sort | uniq -c | sort -rn | awk '$1 > 3'
+    ```
+  </Accordion>
+
+  <Accordion title="Tool failures on the same command">
+    A Bash command that fails repeatedly across sessions usually means a skill has an outdated path, renamed binary, or command that no longer works with your current stack.
+
+    ```bash
+    # Failing commands
+    jq -r 'select(.tool == "Bash" and (.exit_code // 0) != 0) | .command' \
+      ~/.claude/logs/activity-*.jsonl | sort | uniq -c | sort -rn | head -10
+    ```
+  </Accordion>
+
+  <Accordion title="High edit frequency on the same file">
+    Files edited heavily across sessions often indicate missing context — the file's purpose isn't clear to the agent, or conventions around it aren't documented.
+
+    ```bash
+    # Most-edited files (proxy for context gaps)
+    jq -r 'select(.tool == "Edit") | .file' ~/.claude/logs/activity-*.jsonl \
+      | sort | uniq -c | sort -rn | head -10
+    ```
+  </Accordion>
+</AccordionGroup>
+
+---
+
+## Cost tracking
+
+### Token estimation method
+
+The session logger estimates tokens using a heuristic of ~4 characters per token. This tends to slightly overestimate, and carries 15-25% variance from actual billing. Use as directional guidance, not accounting.
+
+### Rate configuration
+
+```bash
+# Sonnet rates (default)
+export CLAUDE_RATE_INPUT=0.003   # $3/1M tokens
+export CLAUDE_RATE_OUTPUT=0.015  # $15/1M tokens
+
+# Opus rates
+export CLAUDE_RATE_INPUT=0.015   # $15/1M tokens
+export CLAUDE_RATE_OUTPUT=0.075  # $75/1M tokens
+
+# Haiku rates
+export CLAUDE_RATE_INPUT=0.00025
+export CLAUDE_RATE_OUTPUT=0.00125
+```
+
+### Typical DevOps session cost
+
+A typical DevOps session uses 20K-50K tokens, which costs roughly $0.10-$0.50 at Sonnet rates.
+
+### Budget alerts
+
+```bash
+# ~/.zshrc or ~/.bashrc
+claude_budget_check() {
+  local cost=$(session-stats.sh --json 2>/dev/null | jq -r '.summary.estimated_cost.total // 0')
+  local threshold=5.00  # $5 daily budget
+
+  if (( $(echo "$cost > $threshold" | bc -l) )); then
+    echo "Claude Code daily spend: \$$cost (threshold: \$$threshold)"
+  fi
+}
+
+# Run on shell start
+claude_budget_check
+```
+
+<Tip>
+  **Cost optimization strategies**: Use Sonnet for routine tasks (default). Reserve Opus for complex multi-system analysis. Use `/compact` to reduce context when conversations grow long. Grep relevant log sections rather than pasting entire files.
+</Tip>
+
+---
+
+## External monitoring tools
+
+Beyond the hook-based approach, the community has built purpose-specific tools.
+
+| Tool | Type | What it does | Install |
+|------|------|-------------|---------|
+| **ccusage** | CLI / TUI | Cost tracking from JSONL — the de-facto reference for pricing data (~10K GitHub stars) | `npm i -g ccusage` |
+| **ccboard** | TUI + Web | Unified dashboard for sessions, costs, and stats with real-time view | `cargo install ccboard` |
+| **claude-code-otel** | OpenTelemetry exporter | Emits spans to any OTEL collector; integrates with Prometheus and Grafana | `npm i -g claude-code-otel` |
+| **MLflow Tracing** | CLI + SDK | Exact token counts, tool spans, LLM-as-judge evaluation | `pip install mlflow` |
+| **Akto** | SaaS / self-hosted | API security guardrails and audit trail at the API level | [akto.io](https://akto.io) |
+
+### Decision guide
+
+```
+Want cost numbers fast?          → ccusage (CLI, zero config)
+Want a persistent TUI/Web UI?    → ccboard
+Need enterprise audit trail?     → claude-code-otel + Grafana, or Akto
+Already using MLflow for ML?     → MLflow tracing integration
+Need agent regression detection? → MLflow tracing + LLM-as-judge
+```
+
+### ccusage
+
+```bash
+npm i -g ccusage
+ccusage          # Today's usage
+ccusage --days 7 # Last 7 days
+```
+
+Reads directly from `~/.claude/projects/**/*.jsonl`. No API keys, no data sent externally.
+
+### ccboard
+
+```bash
+cargo install ccboard
+ccboard       # Launch TUI
+ccboard --web # Launch Web UI at localhost:3000
+```
+
+### claude-code-otel
+
+```bash
+npm i -g claude-code-otel
+claude-code-otel --collector http://localhost:4318
+```
+
+Spans include tool name, duration, and token counts. Plug into any OTEL-compatible backend: Jaeger, Tempo, Datadog.
+
+### MLflow Tracing
+
+MLflow intercepts at the API level — not post-hoc from JSONL — so it captures **exact** token counts and enables LLM-as-judge regression detection. Use it when you're already in the MLflow/MLOps ecosystem, or when you need to measure whether agent quality improved after changing instructions.
+
+```bash
+pip install "mlflow[genai]>=3.4"
+
+# Enable tracing in current project
+mlflow autolog claude
+
+# With persistent backend
+mlflow autolog claude -u sqlite:///mlflow.db
+
+mlflow server  # → http://localhost:5000
+```
+
+---
+
+## Activity monitoring and audit
+
+The session JSONL files at `~/.claude/projects/<project>/` contain every tool call Claude made — the complete audit record.
+
+```bash
+# Inspect tool calls in a session
+cat ~/.claude/projects/-your-project-/SESSION_ID.jsonl | \
+  jq 'select(.type == "assistant") | .message.content[]? | select(.type == "tool_use") | {tool: .name, input: .input}'
+
+# All bash commands executed
+jq 'select(.type == "assistant") | .message.content[]? |
+  select(.type == "tool_use" and .name == "Bash") |
+  .input.command' SESSION.jsonl
+
+# All URLs fetched
+jq 'select(.type == "assistant") | .message.content[]? |
+  select(.type == "tool_use" and .name == "WebFetch") |
+  .input.url' SESSION.jsonl
+```
+
+### Sensitive patterns to watch
+
+| Pattern | Risk | Detection |
+|---------|------|-----------|
+| `Read` on `.env`, `*.pem`, `id_rsa` | Credential access | Filter file paths by extension |
+| `Bash` with `rm -rf`, `git push --force` | Destructive action | Filter command strings |
+| `WebFetch` on external URLs | Data exfiltration risk | Audit all fetched URLs |
+| `Write` outside project root | Scope creep | Check paths against working directory |
+
+<Warning>
+  Claude Code operates read-write on your filesystem with your user permissions. The JSONL audit trail is your record of what happened. For teams, consider syncing session logs to immutable storage.
+</Warning>
+
+---
+
+## Team aggregation
+
+```bash
+# Tag sessions by project for easier filtering
+export CLAUDE_SESSION_ID="project-myapp-$(date +%s)"
+claude
+
+# Sync logs to shared storage (example: S3)
+aws s3 sync ~/.claude/logs/ s3://company-claude-logs/$(whoami)/
+
+# Aggregate team usage
+aws s3 sync s3://company-claude-logs/ /tmp/team-logs/
+cat /tmp/team-logs/*/activity-$(date +%Y-%m-%d).jsonl | \
+  jq -s 'group_by(.project) | map({project: .[0].project, total_tokens: [.[].tokens.total] | add})'
+```
+
+<Tip>
+  **Log rotation**: Logs accumulate over time. Add a cron job to clean logs older than 30 days: `find ~/.claude/logs -name "*.jsonl" -mtime +30 -delete`
+</Tip>
+
+---
+
+## What this monitoring cannot do
+
+| Limitation | Reason |
+|------------|--------|
+| Exact token counts | Claude Code CLI doesn't expose API token metrics |
+| TTFT (Time to First Token) | Hook runs after tool completes, not during streaming |
+| Actual API costs | Token estimates are heuristic, not from billing |
+| Model selection per request | Log doesn't capture which model was used |
+| Context window percentage | No visibility into current context fill |
+
+What you **can** trust: tool usage counts (exact), file access patterns, relative comparisons day-to-day, and operation timestamps.
+
+<CardGroup cols={2}>
+  <Card title="DevOps & SRE" icon="server" href="/ops/devops-sre">
+    Apply the FIRE framework to incident response and Kubernetes troubleshooting.
+  </Card>
+  <Card title="AI Traceability" icon="fingerprint" href="/ops/ai-traceability">
+    Track which code was AI-generated, with what model, and in which session.
+  </Card>
+  <Card title="Team Adoption" icon="users" href="/ops/team-adoption">
+    Roll out Claude Code across engineering teams with shared configuration.
+  </Card>
+  <Card title="Data Privacy" icon="lock" href="/security/data-privacy">
+    Understand what data leaves your machine during Claude Code sessions.
+  </Card>
+</CardGroup>

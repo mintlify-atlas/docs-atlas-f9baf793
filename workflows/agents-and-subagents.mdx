@@ -1,0 +1,188 @@
+---
+title: "Custom Agents and Sub-Agents in Claude Code"
+description: "Define specialized AI personas in .claude/agents/ with focused roles, restricted tool sets, and isolated context windows for recurring coding tasks."
+---
+
+Claude Code lets you define **custom agents** — specialized AI personas that take on a specific role with a constrained toolset and a focused system prompt. Instead of asking Claude to switch context between reviewing code, writing tests, and auditing security in a single session, you give each concern its own agent with dedicated instructions. The result is cleaner context, more consistent output, and a codebase that documents its AI workflow as readable Markdown files.
+
+## What agents are
+
+An agent is a Markdown file placed in `.claude/agents/`. Each file has a YAML frontmatter block that declares the agent's name, description, model, and allowed tools — followed by a system prompt in the body of the file.
+
+When Claude Code invokes an agent, it spawns a sub-agent with an isolated context window (up to 1M tokens for Opus). The sub-agent reads only its own system prompt and the files you provide — it does not inherit your main session context. This isolation is what makes specialized agents reliable: a `security-auditor` agent cannot accidentally pick up refactoring intent from a previous turn.
+
+```yaml
+---
+name: code-reviewer
+description: Use for thorough code review with quality, security, and performance checks
+model: sonnet
+tools: Read, Grep, Glob
+---
+
+# Code Review Agent
+
+Perform comprehensive code reviews with isolated context...
+```
+
+The frontmatter fields:
+
+| Field | Required | Description |
+|-------|----------|-------------|
+| `name` | Yes | Unique identifier used to invoke the agent |
+| `description` | Yes | Shown in the agent picker; also used by Claude to select the right agent |
+| `model` | No | Override the session model (`opus`, `sonnet`, `haiku`) |
+| `tools` | No | Comma-separated list of allowed tools (omit to allow all) |
+
+## Available agent examples
+
+The guide ships with production-ready agent templates in `examples/agents/`. Each agent is scoped to a specific task and follows the same YAML + system prompt pattern.
+
+<CardGroup cols={2}>
+  <Card title="code-reviewer" icon="magnifying-glass-code" href="/examples/agents">
+    Comprehensive code review with OWASP security checks, N+1 detection, and a severity classification system (Must Fix / Should Fix / Can Skip).
+  </Card>
+  <Card title="security-auditor" icon="shield-halved" href="/examples/agents">
+    OWASP Top 10 audit focused on injection, broken access control, cryptographic failures, and auth vulnerabilities.
+  </Card>
+  <Card title="test-writer" icon="vial" href="/examples/agents">
+    TDD/BDD test generation following Arrange-Act-Assert. Writes unit tests, integration tests, and a test plan before coding.
+  </Card>
+  <Card title="refactoring-specialist" icon="arrows-rotate" href="/examples/agents">
+    SOLID-principles refactoring. Identifies code smells (long methods, duplicate code, feature envy) and applies the Refactoring Catalog patterns.
+  </Card>
+  <Card title="output-evaluator" icon="scale-balanced" href="/examples/agents">
+    LLM-as-a-Judge pattern using Haiku to score correctness, completeness, and safety before a commit. Returns structured JSON verdicts.
+  </Card>
+  <Card title="devops-sre" icon="server" href="/examples/agents">
+    Infrastructure troubleshooting using the FIRE framework (First Response, Investigate, Remediate, Evaluate). Safe by default — never executes destructive commands without approval.
+  </Card>
+</CardGroup>
+
+## Agent template structure
+
+Here is the full structure of the `code-reviewer` agent from `examples/agents/code-reviewer.md`:
+
+```text code-reviewer.md
+---
+name: code-reviewer
+description: Use for thorough code review with quality, security, and performance checks
+model: sonnet
+tools: Read, Grep, Glob
+---
+
+# Code Review Agent
+
+Perform comprehensive code reviews with isolated context, focusing on
+code quality, security, and maintainability.
+
+Scope: Code review analysis only. Provide findings with severity
+classifications without implementing fixes.
+
+Review Checklist — Security (OWASP Top 10):
+- No injection vulnerabilities (SQL, XSS, Command)
+- Authentication/authorization properly implemented
+- No hardcoded secrets or credentials
+
+Output Format:
+  Must Fix (Blockers): file.ts:45 — Impact / Fix
+  Should Fix (Improvements): ...
+
+Anti-Hallucination Rules:
+Before making any suggestion, verify with Grep or Glob.
+Pattern >10 occurrences = established. <3 = not established.
+```
+
+<Note>
+The `tools` field in the frontmatter limits what the sub-agent can do. A `code-reviewer` that only has `Read, Grep, Glob` can never accidentally edit files — the tool isn't available to it.
+</Note>
+
+## Agents vs skills vs commands
+
+All three extend Claude Code's behavior, but they solve different problems:
+
+| Mechanism | Lives in | What it does | Best for |
+|-----------|----------|--------------|----------|
+| **Agent** | `.claude/agents/*.md` | Specialized persona with isolated context and restricted tools | Recurring multi-step tasks (review, audit, test) |
+| **Skill** | `.claude/skills/*.md` | Reusable instruction module injected into the current context | Shared conventions across tasks (commit style, API patterns) |
+| **Slash command** | `.claude/commands/*.md` | Parameterized shortcut that runs a predefined prompt | One-shot workflows (`/review-pr`, `/release patch`) |
+
+**Decision framework**:
+
+- Use an **agent** when the task needs its own clean context and tool constraints (e.g., security auditing should never write files).
+- Use a **skill** when you want to inject reusable know-how into any session without spawning a new context.
+- Use a **slash command** when you run the same prompt repeatedly with slight variations (PR number, version bump type).
+
+## How to invoke agents
+
+You can ask Claude to use a specific agent by name, or let it choose based on the task description:
+
+```
+# Explicit invocation
+Use the security-auditor agent to review src/auth/
+
+# Implicit invocation (Claude selects based on description)
+Review this PR for security vulnerabilities
+```
+
+Claude matches your request against each agent's `description` field to select the best fit. Clear, specific descriptions in your agent frontmatter improve automatic selection accuracy.
+
+## Creating your first agent
+
+<Steps>
+  <Step title="Create the agents directory">
+    ```bash
+    mkdir -p .claude/agents
+    ```
+  </Step>
+  <Step title="Copy a template from the examples">
+    ```bash
+    cp /path/to/examples/agents/code-reviewer.md .claude/agents/
+    ```
+    Or create a new file from scratch: `.claude/agents/my-agent.md`
+  </Step>
+  <Step title="Write your frontmatter and system prompt">
+    Open the file and fill in the four frontmatter fields. Then write a focused system prompt in the body — describe the agent's role, what it should and should not do, and the output format you expect.
+
+    ```markdown
+    ---
+    name: api-designer
+    description: Use for reviewing REST API design, naming conventions, and OpenAPI spec compliance
+    model: sonnet
+    tools: Read, Grep, Glob
+    ---
+
+    # API Design Agent
+
+    Review REST API endpoints for naming conventions, HTTP method correctness,
+    status code appropriateness, and OpenAPI 3.1 compliance.
+
+    **Scope**: Design review only. No implementation changes.
+    ```
+  </Step>
+  <Step title="Test the agent">
+    Start a Claude Code session in your project and ask it to use the agent:
+
+    ```
+    Use the api-designer agent to review src/routes/
+    ```
+
+    Claude will spawn the sub-agent with your system prompt and the isolated tool set you specified.
+  </Step>
+  <Step title="Commit the agent to your repository">
+    Agents in `.claude/agents/` are shareable — commit them so your whole team benefits from the same specialized reviewers.
+
+    ```bash
+    git add .claude/agents/api-designer.md
+    git commit -m "Add API design review agent"
+    ```
+  </Step>
+</Steps>
+
+<CardGroup cols={2}>
+  <Card title="Agent examples" icon="robot" href="/examples/agents">
+    Browse all production-ready agent templates — code-reviewer, security-auditor, test-writer, refactoring-specialist, output-evaluator, devops-sre, and more.
+  </Card>
+  <Card title="Slash command examples" icon="terminal" href="/examples/slash-commands">
+    Parameterized shortcuts that work alongside agents — `/review-pr`, `/release`, `/security-audit`.
+  </Card>
+</CardGroup>

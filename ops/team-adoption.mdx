@@ -1,0 +1,311 @@
+---
+title: "Deploying Claude Code Across Engineering Teams"
+description: "A phased approach to team-wide Claude Code adoption — from minimal config to agents and MCP servers — with shared CLAUDE.md patterns and anti-patterns."
+---
+
+Deploying Claude Code across a team is not just an installation problem. Left uncoordinated, each developer builds their own setup: different CLAUDE.md files, different permission configs, no shared hooks, no observability. The productivity gains are real but chaotic, and the security surface grows unchecked. A team with a shared configuration baseline is significantly more effective than the same developers working with individual setups. This guide covers how to get there — in phases, without over-engineering.
+
+<Note>
+  **Honest disclaimer**: Claude Code is a young tool (~1 year). Nobody has definitive answers on optimal team configuration yet. The approaches below are starting points based on observed patterns, not proven best practices. Adapt heavily to your context.
+</Note>
+
+---
+
+## Who this page is for
+
+<CardGroup cols={3}>
+  <Card title="Tech Lead" icon="user-tie">
+    You're responsible for engineering consistency. Start with a shared `CLAUDE.md` in the repo, identify one champion, and add one security hook this week.
+  </Card>
+  <Card title="CTO / Engineering Manager" icon="building">
+    You need visibility into cost, security posture, and adoption rate. Set up observability first, then drive a phased rollout.
+  </Card>
+  <Card title="Individual Developer" icon="user">
+    You want to adopt Claude Code without waiting for a team-wide initiative. Start with Phase 1, run the two-week test, then bring learnings to your team.
+  </Card>
+</CardGroup>
+
+---
+
+## The phased adoption model
+
+Research on practitioner teams shows that **scope matters most for success rates**: 1-3 files in context produces ~85% task success, while 8+ files drops to ~40%. This is the core reason to start small.
+
+<Steps>
+  <Step title="Phase 1: Minimal config (week 1-2)">
+    **Goal**: Get Claude Code working for everyone with shared basics.
+
+    Start with a `CLAUDE.md` in the repo root. Keep it under 4-8KB. The optimal size is concise over comprehensive — more than 16KB degrades coherence.
+
+    ```markdown
+    # Project: [your-project-name]
+
+    ## Stack
+    - Runtime: [Node 20 / Python 3.11 / etc.]
+    - Framework: [Next.js / FastAPI / etc.]
+
+    ## Commands
+    - Test: `npm test`
+    - Lint: `npm run lint`
+    - Build: `npm run build`
+
+    ## Conventions
+    - [One rule you care most about]
+    - [One "never do X" rule]
+    ```
+
+    Verify setup works: ask Claude `"What's this project's test command?"` — it should return your configured command without looking it up.
+
+    **Pilot checklist**:
+    - [ ] Install Claude Code for 1-2 pilot users
+    - [ ] Create the shared `CLAUDE.md` with common context
+    - [ ] Document the first 5 successful use cases
+    - [ ] Identify one workflow to standardize
+    - [ ] Track time saved (before/after on a specific task type)
+  </Step>
+
+  <Step title="Phase 2: Slash commands and hooks (weeks 3-6)">
+    **Goal**: Standardize the most valuable workflows and add basic security guardrails.
+
+    Share pilot learnings in a team meeting. Create team-specific slash commands for repeated workflows. Add at minimum one security hook.
+
+    ```bash
+    # Example: block writes to sensitive files
+    # .claude/hooks/block-sensitive-files.sh
+    if [[ "$TOOL_INPUT_PATH" =~ \.env$|secrets/ ]]; then
+      echo "BLOCKED: sensitive file path"
+      exit 2
+    fi
+    ```
+
+    **Expansion checklist**:
+    - [ ] Share pilot learnings in team meeting
+    - [ ] Create team-specific prompt/command library
+    - [ ] Establish security guidelines (what to share / not share)
+    - [ ] Set up shared `.claude/commands/` in the repo
+    - [ ] Define explicit "when to use / when not to use" guidelines
+  </Step>
+
+  <Step title="Phase 3: Agents (month 2-3)">
+    **Goal**: Introduce subagents for complex, multi-step workflows.
+
+    Add agents only when a clear, repeated need has been proven in Phase 2. Agents are powerful but add complexity. Session limits (15-25 turns before constraint drift) mean you'll need to design agent tasks to be atomic and restartable.
+
+    **Optimization checklist**:
+    - [ ] Monthly review of slash command library
+    - [ ] A/B test: Claude-assisted vs. traditional for similar tasks
+    - [ ] Track MTTR, postmortem completion, documentation quality
+    - [ ] Add agents for proven repeated multi-step workflows
+  </Step>
+
+  <Step title="Phase 4: MCP servers (month 3+)">
+    **Goal**: Give Claude direct access to external tools and data sources.
+
+    MCP servers unlock direct database queries, infrastructure API access, and integration with internal tools. Treat them like npm packages — vet before installing, maintain a registry, review regularly.
+
+    **MCP rollout**:
+    - [ ] Inventory which external tools the team uses most
+    - [ ] Evaluate community MCP servers against the threat database
+    - [ ] Maintain a `.claude/mcp-registry.yaml` with approved servers
+    - [ ] Run quarterly MCP registry reviews
+  </Step>
+</Steps>
+
+---
+
+## The two-week test
+
+Before committing to team-wide adoption, run a two-week pilot with 1-2 engineers on a real project. This is the minimum viable evaluation.
+
+**Questions to answer during the test**:
+- Does Claude understand your stack without heavy configuration?
+- Does a minimal `CLAUDE.md` improve results measurably?
+- Can team members learn context management basics (`/status`, `/compact`, `/clear`)?
+- What are the 3-5 most valuable use cases for your specific workflows?
+
+**Skip advanced features during evaluation**: MCP servers, hooks, and agents add complexity that obscures whether the core tool is useful. Validate the core first.
+
+---
+
+## Shared CLAUDE.md for teams
+
+A `CLAUDE.md` committed to the repo root applies to every team member automatically. Think of it as the team's standing instructions to Claude.
+
+### What to put in the shared CLAUDE.md
+
+```markdown
+# [Project Name]
+
+## Stack
+- Runtime: Node 20 (use `nvm use` to switch)
+- Database: PostgreSQL 15 + Prisma ORM
+- Testing: Jest + Playwright for E2E
+
+## Essential Commands
+- Test: `npm test`
+- Test (watch): `npm run test:watch`
+- Lint: `npm run lint`
+- Type check: `npm run typecheck`
+- Build: `npm run build`
+
+## Code Conventions
+- TypeScript strict mode required
+- All new components need unit tests
+- Database migrations use Prisma migrate
+- API routes follow REST conventions in `/docs/api-conventions.md`
+
+## Never Do
+- Never modify migration files after they've been committed
+- Never hardcode environment variables (use .env.example pattern)
+- Never disable ESLint rules without a comment explaining why
+
+## Project Structure
+- /src/components — React components (co-located tests)
+- /src/api — API route handlers
+- /src/lib — Shared utilities
+- /prisma — Schema and migrations
+```
+
+### What goes in personal vs. shared config
+
+| Shared (repo `CLAUDE.md`) | Personal (`~/.claude/CLAUDE.md`) |
+|--------------------------|----------------------------------|
+| Stack and runtime versions | Model preferences |
+| Test and lint commands | Custom agents for personal workflows |
+| Project conventions | Flag defaults |
+| "Never do X" rules | Output format preferences |
+| Architecture decisions | Personal shortcuts |
+
+---
+
+## Common anti-patterns
+
+These patterns appear frequently in team adoptions and consistently cause problems.
+
+| Anti-pattern | What happens | Better approach |
+|-------------|--------------|-----------------|
+| **Large copied config** | Rules get ignored, unclear what's enforced | Start with 5-10 rules, add based on friction |
+| **Over-engineering setup** | Time spent configuring instead of shipping | Use templates as starting point, customize later |
+| **No shared conventions** | Team members diverge, onboarding confusion | Document a few essentials in the repo `CLAUDE.md` |
+| **Everything enabled at once** | Complexity without clear benefit | Enable features only when a clear need is proven |
+| **Blind trust in output** | Commands run without review, bugs introduced | Always review Claude suggestions before executing |
+| **Shadow usage** | No team visibility, no shared learnings | Normalize usage in team meetings, share wins |
+| **Context dumping** | Hoping Claude figures it out from everything | Provide focused context, not full file dumps |
+
+<Warning>
+  **Over-reliance risk**: Claude is helpful enough that engineers can stop learning when they should be growing. Mandate learning time, not just output. The goal is leverage, not dependency.
+</Warning>
+
+---
+
+## Team training checklist
+
+Use this checklist for onboarding team members to Claude Code:
+
+<AccordionGroup>
+  <Accordion title="Core concepts (30 minutes)">
+    - [ ] Install Claude Code: `npm i -g @anthropic-ai/claude-code`
+    - [ ] Run `claude` in a real project
+    - [ ] Check `/status` to understand context fill
+    - [ ] Practice `/compact` when context is high (70%+)
+    - [ ] Practice `/clear` to reset for a new task
+    - [ ] Understand the prompt → plan → execute → verify loop
+  </Accordion>
+
+  <Accordion title="Team configuration (15 minutes)">
+    - [ ] Locate and read the shared `CLAUDE.md` in the repo
+    - [ ] Understand what's shared vs. personal config
+    - [ ] Know where slash commands live (`.claude/commands/`)
+    - [ ] Know which MCP servers are approved and how to install them
+    - [ ] Know the security rules: what never to share with Claude
+  </Accordion>
+
+  <Accordion title="Workflows (hands-on)">
+    - [ ] Complete a real task using Claude Code (not a toy example)
+    - [ ] Practice the investigation pattern: ask, run, paste output, iterate
+    - [ ] Write one slash command for a repeated personal task
+    - [ ] Review what Claude did using session logs
+  </Accordion>
+
+  <Accordion title="Security awareness (10 minutes)">
+    - [ ] Never share API keys, tokens, or secrets
+    - [ ] Never share customer PII
+    - [ ] Always review proposed commands before running
+    - [ ] Know the team's approval gate requirements for production changes
+    - [ ] Know which files and directories are off-limits
+  </Accordion>
+</AccordionGroup>
+
+---
+
+## Enterprise rollout (50+ developers)
+
+At this scale, individual team setups are not enough. You need a shared config baseline applied consistently across all projects.
+
+<Tabs>
+  <Tab title="Phase 1: Foundation (week 1-2)">
+    Establish the governance baseline before rolling out to teams.
+
+    - Create an org-level shared config repository with `.claude/` templates per tier
+    - Publish an AI Usage Charter (what's allowed, what's restricted, who's accountable)
+    - Start an MCP registry with currently-used servers (even if just 3 entries)
+    - Install global safety hooks on all developer machines via onboarding script
+  </Tab>
+
+  <Tab title="Phase 2: Adoption (week 3-6)">
+    Roll out project configs and build awareness.
+
+    - Classify existing projects by tier: Starter / Standard / Strict / Regulated
+    - Bootstrap each project with the appropriate tier config via setup script
+    - Add Claude Code onboarding to the engineering onboarding checklist
+    - Run a first governance audit to baseline the current state
+  </Tab>
+
+  <Tab title="Phase 3: Optimization (month 2-3)">
+    Refine based on what you observe.
+
+    - Review hook false positive rate — tune rules that block legitimate work
+    - Process MCP server requests through the registry workflow
+    - Add CI/CD governance gates to catch config drift
+    - Conduct first quarterly MCP registry review
+  </Tab>
+</Tabs>
+
+### Common rollout mistakes at enterprise scale
+
+| Mistake | Effect | Fix |
+|---------|--------|-----|
+| Rolling out Strict tier everywhere on day 1 | Developer resistance, workarounds appear | Start with Standard, move critical projects to Strict |
+| No central config repo | Every team diverges within weeks | Platform team owns shared templates |
+| Governance checks that block work | Developers disable hooks | Warn-only hooks first, fix root causes |
+| No onboarding session | Charter ignored | 30-minute onboarding session per team |
+
+---
+
+## Adoption metrics to track
+
+These metrics help you assess whether adoption is going well beyond raw usage numbers.
+
+| Metric | What it signals | How to measure |
+|--------|----------------|----------------|
+| Tasks completed per session | Quality of prompting and context setup | Session logs |
+| Repeated reads of same file | Missing context in CLAUDE.md or skills | Log analysis query |
+| MTTR for incidents | Impact on DevOps workflows | Before/after comparison |
+| Postmortem completion rate | Claude's impact on documentation habits | Manual tracking |
+| Token spend per developer | Cost baseline, outlier detection | ccusage or session-stats.sh |
+| Security hook trigger rate | Misconfiguration or misuse signals | Hook logs |
+
+<CardGroup cols={2}>
+  <Card title="Observability" icon="chart-line" href="/ops/observability">
+    Set up cost tracking and session monitoring for team-wide visibility.
+  </Card>
+  <Card title="DevOps & SRE" icon="server" href="/ops/devops-sre">
+    Apply Claude Code to incident response with the FIRE framework.
+  </Card>
+  <Card title="Security Hardening" icon="shield" href="/security/security-hardening">
+    Security hooks, threat database, and production safety rules.
+  </Card>
+  <Card title="AI Traceability" icon="fingerprint" href="/ops/ai-traceability">
+    Track AI-generated code attribution and build audit-ready policies.
+  </Card>
+</CardGroup>

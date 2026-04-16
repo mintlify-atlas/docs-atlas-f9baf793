@@ -1,0 +1,78 @@
+---
+title: "228 Production-Ready Claude Code Templates"
+description: "228 CC0-licensed templates for Claude Code — agents, slash commands, hooks, GitHub Actions, and scripts. Copy-paste freely, no attribution required."
+---
+
+This collection contains production-ready templates that teach you **why** patterns work, not just how to copy them. Every file includes annotations explaining trade-offs, alternatives, and when to deviate from the defaults. Templates are organized into categories covering the full Claude Code workflow: from custom AI personas to CI/CD pipelines.
+
+All templates are released under **CC0** — copy, modify, and use them freely in any project without attribution.
+
+## Template categories
+
+<CardGroup cols={2}>
+  <Card title="Custom Agents" icon="robot" href="/examples/agents">
+    14 specialized AI personas including code reviewer, security auditor, DevOps SRE, and planning coordinator. Each agent has a focused scope, recommended model, and tool list.
+  </Card>
+  <Card title="Slash Commands" icon="terminal" href="/examples/slash-commands">
+    32 workflow automation commands: PR creation, commit generation, security audits, git worktree management, and LLM-as-a-Judge validation.
+  </Card>
+  <Card title="Event Hooks" icon="webhook" href="/examples/hooks">
+    34 event-driven scripts (bash + PowerShell) covering security enforcement, productivity automation, monitoring, and TTS notifications.
+  </Card>
+  <Card title="GitHub Actions" icon="github" href="/examples/github-actions">
+    4 CI/CD workflows for automated PR review, security scanning (OWASP), and issue triage — all using the official `claude-code-action`.
+  </Card>
+</CardGroup>
+
+## What's included
+
+| Category | Count | Description |
+|----------|-------|-------------|
+| Agents | 14 + 2 collections | Custom AI personas for specialized tasks |
+| Commands | 32 | Slash commands for workflow automation |
+| Hooks | 34 | Event-driven security and automation scripts |
+| Skills | 20 | Reusable knowledge modules |
+| GitHub Actions | 4 | CI/CD workflows |
+| Scripts | 16 | Diagnostic and utility scripts |
+| CLAUDE.md configs | 7 | Ready-made project configuration profiles |
+| Rules | 5 | Behavioral rules for common review patterns |
+
+## Where to put files
+
+Files go into the `.claude/` directory inside your project, or `~/.claude/` for global installation (available in all projects).
+
+```
+your-project/
+├── .claude/
+│   ├── agents/         ← agent templates (.md files)
+│   ├── commands/       ← slash commands (.md files)
+│   ├── hooks/          ← hook scripts (.sh or .ps1 files)
+│   ├── skills/         ← skill modules
+│   └── settings.json   ← hook registration and config
+└── CLAUDE.md           ← project memory and instructions
+```
+
+<Tip>
+On Windows, replace `~/.claude/` with `%USERPROFILE%\.claude\`. Hooks must be registered in `settings.json` to take effect — copying them to the hooks directory alone is not enough.
+</Tip>
+
+## Quick start
+
+<Steps>
+  <Step title="Browse the catalog">
+    Pick a template from one of the category pages linked above. Each page lists all available templates with descriptions.
+  </Step>
+  <Step title="Copy the template">
+    Copy the file into the appropriate `.claude/` subdirectory in your project.
+  </Step>
+  <Step title="Customize for your project">
+    Edit the template to match your stack, conventions, and requirements. Templates include comments explaining what to change.
+  </Step>
+  <Step title="Register hooks (if applicable)">
+    If you copied a hook script, add it to `.claude/settings.json` under the appropriate event (`PreToolUse`, `PostToolUse`, etc.).
+  </Step>
+</Steps>
+
+## License
+
+All templates are released under [CC0 1.0 Universal](https://creativecommons.org/publicdomain/zero/1.0/). You can copy, modify, distribute, and use them in any project — commercial or personal — without asking permission or providing attribution.

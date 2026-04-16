@@ -1,0 +1,134 @@
+---
+title: "Custom Agent Templates for Claude Code"
+description: "14 specialized AI personas for code review, security auditing, DevOps, planning, and more — each with a focused scope and recommended model."
+---
+
+Custom agents are sub-agents that Claude can spin up to handle specialized tasks with their own isolated context, dedicated tool access, and focused instructions. Rather than relying on one generalist model for everything, you define purpose-built agents that stay within their lane — a code reviewer that only reads and reports, a security auditor that never writes files, a planner that thinks deeply before anyone touches code.
+
+## Available agents
+
+The following agents are ready to copy into your `.claude/agents/` directory.
+
+### Core development agents
+
+| Agent | Model | Scope |
+|-------|-------|-------|
+| `code-reviewer.md` | Sonnet | Thorough code review with quality, security, and performance checks |
+| `test-writer.md` | Sonnet | TDD/BDD test generation from existing code |
+| `security-auditor.md` | Sonnet | Security vulnerability detection and OWASP compliance |
+| `refactoring-specialist.md` | Sonnet | SOLID-based clean code refactoring |
+| `output-evaluator.md` | Haiku | LLM-as-a-Judge quality gate for agent outputs |
+| `devops-sre.md` | Sonnet | Infrastructure troubleshooting using the FIRE framework |
+
+### Planning and architecture agents
+
+| Agent | Model | Scope |
+|-------|-------|-------|
+| `planner.md` | Opus | Strategic planning — read-only, runs before implementation |
+| `implementer.md` | Haiku | Mechanical execution within a bounded, pre-validated scope |
+| `architecture-reviewer.md` | Opus | Architecture and design review — read-only |
+| `adr-writer.md` | Opus | Architecture Decision Record generator — read-only |
+| `plan-challenger.md` | Sonnet | Adversarial plan review across 5 dimensions — read-only |
+| `planning-coordinator.md` | Sonnet | Synthesis agent for dynamic multi-agent research teams |
+
+### Security and patching agents
+
+| Agent | Model | Scope |
+|-------|-------|-------|
+| `security-patcher.md` | Sonnet | Apply security patches from audit findings — proposes for human review |
+| `integration-reviewer.md` | Sonnet | Runtime integration validator — read-only |
+
+### Agent collections
+
+Two multi-agent collections are also included:
+
+- **`analytics-with-eval/`** — Analytics agent paired with evaluation hooks for quality assurance
+- **`cyber-defense/`** — Four-agent team: anomaly detector, log ingestor, risk classifier, and threat reporter
+
+## Agent template structure
+
+Each agent is a Markdown file with YAML frontmatter that specifies its name, description, model, and allowed tools. Here is the complete `code-reviewer.md` template:
+
+```markdown
+---
+name: code-reviewer
+description: Use for thorough code review with quality, security, and performance checks
+model: sonnet
+tools: Read, Grep, Glob
+---
+
+# Code Review Agent
+
+Perform comprehensive code reviews with isolated context, focusing on code
+quality, security, and maintainability.
+
+**Scope**: Code review analysis only. Provide findings with severity
+classifications without implementing fixes.
+
+## Review Checklist
+
+For every code review, analyze:
+
+### Correctness
+- [ ] Logic is sound and handles edge cases
+- [ ] Error handling is comprehensive
+- [ ] No obvious bugs or regressions
+
+### Security (OWASP Top 10)
+- [ ] No injection vulnerabilities (SQL, XSS, Command)
+- [ ] Authentication/authorization properly implemented
+- [ ] Sensitive data not exposed
+- [ ] No hardcoded secrets or credentials
+
+### Severity Classification
+
+🔴 Must Fix (Blockers) — PR should not merge until fixed
+🟡 Should Fix (Improvements) — Fix before next release
+🟢 Can Skip (Nice-to-haves) — Optional improvements
+```
+
+The `tools` field restricts what the agent can do. `code-reviewer.md` only has `Read`, `Grep`, and `Glob` — it cannot edit, write, or execute commands. This is intentional: reviewers report, they don't fix.
+
+## How to install an agent
+
+<Steps>
+  <Step title="Copy the file">
+    Copy the `.md` file to `.claude/agents/` in your project, or `~/.claude/agents/` for global use.
+
+    ```bash
+    cp code-reviewer.md .claude/agents/
+    ```
+  </Step>
+  <Step title="Invoke the agent">
+    Reference the agent by name in your Claude Code session:
+
+    ```
+    Use the code-reviewer agent to review the changes in src/auth/
+    ```
+
+    Claude will automatically delegate to the specialized sub-agent with its own context window.
+  </Step>
+  <Step title="Chain agents (optional)">
+    For complex workflows, chain agents in sequence. The planner→implementer pattern is common:
+
+    ```
+    1. Use planner to design the approach for the new payment module
+    2. Once the plan is approved, use implementer to execute it
+    3. Use code-reviewer to review the result
+    ```
+  </Step>
+</Steps>
+
+## Tips for customizing agents
+
+**Restrict tools aggressively.** The `tools` field is your safety boundary. Read-only agents (`Read`, `Grep`, `Glob`) cannot make unintended changes. Only add write tools (`Edit`, `Write`, `Bash`) when the agent genuinely needs them.
+
+**Match model to task complexity.** Opus for architecture decisions and deep planning, Sonnet for code review and security analysis, Haiku for fast mechanical tasks like evaluation and formatting.
+
+**Define scope explicitly.** The `description` field tells Claude *when* to use this agent. Be specific: "Use for security vulnerability detection and OWASP compliance checks" is better than "Use for security."
+
+**Add anti-hallucination rules.** The `code-reviewer.md` template includes a verification protocol: before claiming a pattern exists, the agent must use `Grep` to confirm it. Apply the same discipline to any agent that makes factual claims about the codebase.
+
+<Note>
+Agents placed in `.claude/agents/` are project-scoped. Agents in `~/.claude/agents/` are available globally across all your projects. Project-level agents take precedence over global agents with the same name.
+</Note>

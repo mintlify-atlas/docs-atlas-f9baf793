@@ -1,0 +1,394 @@
+---
+title: "MCP Server Tools Reference: All 17 Tools"
+description: "Parameters and usage examples for all 17 MCP server tools — guide search, section reading, template lookup, threat intelligence, and official docs tracking."
+---
+
+The claude-code-ultimate-guide MCP server exposes 17 tools that cover guide search, template retrieval, release tracking, security intelligence, and official docs diffing. This page documents every tool with its full parameter signature, description, and example calls. For installation and setup, see the [MCP Server Overview](/mcp-server/overview).
+
+<AccordionGroup>
+
+  <Accordion title="Guide Search & Reading" icon="magnifying-glass">
+
+    ### `search_guide`
+
+    Search the Claude Code Ultimate Guide by topic, keyword, or question. Covers features, hooks, agents, MCP, skills, commands, and best practices. Use this first for any Claude Code question instead of web search.
+
+    | Parameter | Type | Required | Default | Description |
+    |-----------|------|----------|---------|-------------|
+    | `query` | `string` | Yes | — | Topic, question, or keyword (e.g. `"hooks"`, `"custom agents"`, `"cost optimization"`) |
+    | `limit` | `number` | No | `10` | Max results to return (1–20) |
+
+    **Examples:**
+
+    ```
+    search_guide("hooks")
+    search_guide("cost optimization")
+    search_guide("custom agents", 5)
+    ```
+
+    Returns ranked results with section names, locations, and `read_section` call suggestions. Each result includes a GitHub link and a guide site link.
+
+    ---
+
+    ### `read_section`
+
+    Read a file section from the guide with pagination. Returns up to 500 lines per call along with GitHub and guide site links for sharing.
+
+    | Parameter | Type | Required | Default | Description |
+    |-----------|------|----------|---------|-------------|
+    | `path` | `string` | Yes | — | Relative file path (e.g. `"guide/ultimate-guide.md"`) |
+    | `offset` | `number` | No | `1` | Starting line number |
+    | `limit` | `number` | No | `500` | Max lines to return (500 max per call) |
+
+    **Examples:**
+
+    ```
+    read_section("guide/ultimate-guide.md", 8077)
+    read_section("guide/cheatsheet.md")
+    read_section("guide/ultimate-guide.md", 1, 100)
+    ```
+
+    When the section has more content, the response includes a `read_section` call with the correct `nextOffset` for pagination.
+
+    ---
+
+    ### `get_cheatsheet`
+
+    Fetch the full cheatsheet or filter it to a specific section. Useful for quick reference without reading the full guide.
+
+    | Parameter | Type | Required | Description |
+    |-----------|------|----------|-------------|
+    | `section` | `string` | No | Section to filter (e.g. `"hooks"`, `"agents"`, `"mcp"`, `"commands"`) |
+
+    **Examples:**
+
+    ```
+    get_cheatsheet()
+    get_cheatsheet("hooks")
+    get_cheatsheet("agents")
+    get_cheatsheet("mcp")
+    ```
+
+    ---
+
+    ### `get_digest`
+
+    Get a combined digest of guide changes and official Claude Code CLI releases for a given time period. Useful for staying current without manually checking both sources.
+
+    | Parameter | Type | Required | Description |
+    |-----------|------|----------|-------------|
+    | `period` | `"day" \| "week" \| "month"` | Yes | Time period to cover |
+
+    **Examples:**
+
+    ```
+    get_digest("day")
+    get_digest("week")
+    get_digest("month")
+    ```
+
+    ---
+
+    ### `list_topics`
+
+    Browse all 25 topic categories in the guide along with their entry counts. Use this to discover what the guide covers before searching.
+
+    No parameters required.
+
+    **Example:**
+
+    ```
+    list_topics()
+    ```
+
+  </Accordion>
+
+  <Accordion title="Examples & Templates" icon="code">
+
+    ### `get_example`
+
+    Fetch a production-ready template or example from the guide. Supports agents, skills, commands, hooks, and scripts. Accepts partial name matching — if more than one result is found, the tool lists the matches so you can refine.
+
+    | Parameter | Type | Required | Description |
+    |-----------|------|----------|-------------|
+    | `name` | `string` | Yes | Example name or partial match (e.g. `"code-reviewer"`, `"pre-commit hook"`, `"custom agent"`) |
+
+    **Examples:**
+
+    ```
+    get_example("code-reviewer")
+    get_example("pre-commit hook")
+    get_example("security-auditor")
+    get_example("agent")
+    ```
+
+    Returns the full file content (up to 500 lines) with a GitHub link. If the file is longer, a paginated `read_section` call is provided.
+
+    ---
+
+    ### `list_examples`
+
+    List all templates by category with GitHub links. Use this to browse what's available before fetching a specific example.
+
+    | Parameter | Type | Required | Description |
+    |-----------|------|----------|-------------|
+    | `category` | `string` | No | Filter by category: `"agents"`, `"commands"`, `"hooks"`, `"skills"`, `"scripts"` |
+
+    **Examples:**
+
+    ```
+    list_examples()
+    list_examples("agents")
+    list_examples("hooks")
+    list_examples("commands")
+    ```
+
+    ---
+
+    ### `search_examples`
+
+    Search across all templates by intent using a natural language query. Scores matches against both file paths and key names.
+
+    | Parameter | Type | Required | Default | Description |
+    |-----------|------|----------|---------|-------------|
+    | `query` | `string` | Yes | — | Intent or keyword (e.g. `"hook lint"`, `"agent code review"`) |
+    | `limit` | `number` | No | `10` | Max results to return |
+
+    **Examples:**
+
+    ```
+    search_examples("hook lint")
+    search_examples("agent code review")
+    search_examples("security scan")
+    ```
+
+  </Accordion>
+
+  <Accordion title="Releases & Changelog" icon="tag">
+
+    ### `get_release`
+
+    Get details about official Claude Code CLI releases. Pass a specific version to get its highlights and breaking changes, or omit to get the latest plus recent history.
+
+    | Parameter | Type | Required | Default | Description |
+    |-----------|------|----------|---------|-------------|
+    | `version` | `string` | No | — | Specific version (e.g. `"2.1.59"`). Omit for latest + recent N. |
+    | `count` | `number` | No | `5` | Number of recent releases when no version is specified (1–30) |
+
+    **Examples:**
+
+    ```
+    get_release()
+    get_release("2.1.59")
+    get_release(undefined, 10)
+    ```
+
+    ---
+
+    ### `get_changelog`
+
+    Fetch the most recent entries from the guide's own CHANGELOG — tracks updates to the guide itself, not the Claude Code CLI.
+
+    | Parameter | Type | Required | Default | Description |
+    |-----------|------|----------|---------|-------------|
+    | `count` | `number` | No | `5` | Number of entries to return (1–20) |
+
+    **Examples:**
+
+    ```
+    get_changelog()
+    get_changelog(10)
+    get_changelog(20)
+    ```
+
+    ---
+
+    ### `compare_versions`
+
+    Diff two Claude Code CLI versions: aggregated highlights and breaking changes for every release in the range.
+
+    | Parameter | Type | Required | Description |
+    |-----------|------|----------|-------------|
+    | `from` | `string` | Yes | Starting version (e.g. `"2.1.50"`) |
+    | `to` | `string` | No | Ending version. Omit to compare from `from` to the latest. |
+
+    **Examples:**
+
+    ```
+    compare_versions("2.1.50", "2.1.59")
+    compare_versions("2.0.0")
+    ```
+
+  </Accordion>
+
+  <Accordion title="Security & Threats" icon="shield-halved">
+
+    The threat database tracks CVE-mapped vulnerabilities, malicious skill patterns, attack techniques, and mitigation guidance. It is sourced from `machine-readable/threat-db.yaml` in the guide repository.
+
+    ### `get_threat`
+
+    Look up a specific threat by ID. Supports CVE identifiers and attack technique IDs. Returns severity, description, mitigation steps, and fix version when available.
+
+    | Parameter | Type | Required | Description |
+    |-----------|------|----------|-------------|
+    | `id` | `string` | Yes | CVE identifier (e.g. `"CVE-2025-53109"`) or technique ID (e.g. `"T001"`) |
+
+    **Examples:**
+
+    ```
+    get_threat("CVE-2025-53109")
+    get_threat("CVE-2026-24052")
+    get_threat("T001")
+    ```
+
+    **Response fields for CVEs:** ID, component, severity (with CVSS score), description, source, fixed-in version, mitigation, notes.
+
+    **Response fields for techniques:** ID, name, description, real-world examples, associated campaigns, related CVEs, mitigation.
+
+    ---
+
+    ### `list_threats`
+
+    Browse the threat database by category. Without a category, returns a global summary with counts. With a category, returns the full list for that section.
+
+    | Parameter | Type | Required | Description |
+    |-----------|------|----------|-------------|
+    | `category` | `string` | No | Section to list: `"cves"`, `"authors"`, `"skills"`, `"techniques"`, `"mitigations"`, `"sources"` |
+
+    **Examples:**
+
+    ```
+    list_threats()
+    list_threats("cves")
+    list_threats("techniques")
+    list_threats("authors")
+    list_threats("skills")
+    list_threats("mitigations")
+    list_threats("sources")
+    ```
+
+    **Category contents:**
+
+    | Category | Contents |
+    |----------|----------|
+    | `cves` | CVE database — severity, description, mitigation, fix version |
+    | `authors` | Confirmed malicious skill authors — block all skills from these sources |
+    | `skills` | Malicious skill patterns with type and risk level |
+    | `techniques` | Attack technique taxonomy (T001, T002, …) |
+    | `mitigations` | Minimum safe versions by component |
+    | `sources` | Research sources and references used to build the database |
+
+    <Warning>
+      If `list_threats("authors")` returns names, block **all** skills from those authors — they have been confirmed malicious by security researchers.
+    </Warning>
+
+  </Accordion>
+
+  <Accordion title="Official Docs Tracker (v1.1.0)" icon="book">
+
+    These four tools let you track changes to the official Anthropic Claude Code documentation (`llms-full.txt`) over time. They maintain two local snapshots — a **baseline** and a **current** — and diff them to show exactly what changed.
+
+    **Typical workflow:**
+
+    <Steps>
+      <Step title="Initialize">
+        Run `init_official_docs()` once to fetch the docs and establish both the baseline and the initial current snapshot.
+      </Step>
+      <Step title="Refresh">
+        Run `refresh_official_docs()` periodically to update the current snapshot without touching the baseline.
+      </Step>
+      <Step title="Diff">
+        Run `diff_official_docs()` to see what changed between the baseline and the refreshed current snapshot.
+      </Step>
+      <Step title="Search">
+        Run `search_official_docs(query)` to search the official docs using the local current snapshot — no network call needed.
+      </Step>
+    </Steps>
+
+    ---
+
+    ### `init_official_docs`
+
+    Fetch the official Anthropic Claude Code docs (`llms-full.txt`) and store a local snapshot as the diff baseline. Also sets the current snapshot to the same content. Safe to re-run — overwrites both snapshots.
+
+    No parameters required. Takes approximately 5 seconds (fetches ~1.2 MB from Anthropic).
+
+    **Example:**
+
+    ```
+    init_official_docs()
+    ```
+
+    Snapshots are stored at `~/.cache/claude-code-guide/{version}/official-docs/`.
+
+    ---
+
+    ### `refresh_official_docs`
+
+    Re-fetch the official Anthropic Claude Code docs and update the **current** snapshot without touching the baseline. Run this when you want to update the comparison target before diffing.
+
+    No parameters required. Takes approximately 5 seconds.
+
+    **Example:**
+
+    ```
+    refresh_official_docs()
+    ```
+
+    After fetching, returns a quick summary comparing counts against the baseline (sections added, removed, modified, unchanged).
+
+    ---
+
+    ### `diff_official_docs`
+
+    Compare the baseline and current official docs snapshots. Shows added, removed, and modified pages with line and character deltas. No network call — reads local files only.
+
+    No parameters required.
+
+    **Example:**
+
+    ```
+    diff_official_docs()
+    ```
+
+    **Response format:**
+
+    ```
+    ## Added (2)
+    + new-feature — "New Feature Name"
+      https://docs.anthropic.com/...
+
+    ## Modified (3)
+    ~ hooks (L120 → L145, +25 lines, +840 chars)
+      First change: "## PreToolUse"
+      https://docs.anthropic.com/...
+    ```
+
+    <Note>
+      If the current snapshot is more than 30 days old, the response includes a staleness warning. Run `refresh_official_docs()` to update it.
+    </Note>
+
+    ---
+
+    ### `search_official_docs`
+
+    Search the official Anthropic Claude Code documentation by keyword or topic. Uses the local current snapshot — no network call. Scores results by title match (weight ×3) and body match (weight ×1).
+
+    | Parameter | Type | Required | Default | Description |
+    |-----------|------|----------|---------|-------------|
+    | `query` | `string` | Yes | — | Search term or topic (e.g. `"hooks"`, `"MCP authentication"`, `"cost limits"`) |
+    | `limit` | `number` | No | `5` | Max sections to return (1–10) |
+
+    **Examples:**
+
+    ```
+    search_official_docs("hooks")
+    search_official_docs("MCP authentication", 3)
+    search_official_docs("cost limits", 10)
+    ```
+
+    Returns matching section titles, source URLs, and a content excerpt centered around the first query match.
+
+  </Accordion>
+
+</AccordionGroup>

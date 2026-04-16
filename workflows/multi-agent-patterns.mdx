@@ -1,0 +1,276 @@
+---
+title: "Multi-Agent Coordination Patterns"
+description: "Explore sequential, parallel, and hierarchical multi-agent topologies — including Agent Teams, dual-instance planning, and git worktree workflows."
+---
+
+Running multiple Claude instances in parallel is one of the highest-leverage techniques in the guide. A single Claude session has one context window; coordinating several sessions lets you analyze more code simultaneously, separate planning from execution, and apply specialized agents to independent concerns at the same time. This page covers the three coordination topologies, when to use each, and how to set them up — including the experimental Agent Teams feature introduced in Claude Code v2.1.32.
+
+## Three coordination topologies
+
+### Sequential (plan → execute)
+
+One Claude instance plans; a second instance executes. The planner never writes code — it interviews you, reads the codebase, and writes a detailed plan file. The implementer reads approved plans and executes them exactly as specified.
+
+This is the **dual-instance pattern**, documented by Jon Williams (February 2026) after six months of transitioning from Cursor to Claude Code.
+
+```
+Terminal 1 — Claude Zero (Planner)
+  Explores codebase in Plan Mode (Shift+Tab twice)
+  Interviews you about requirements
+  Writes plan to .claude/plans/Review/feature.md
+  Reviews implementation after Claude One completes
+
+Terminal 2 — Claude One (Implementer)
+  Reads approved plans from .claude/plans/Active/
+  Implements exactly as specified
+  Commits after each logical step
+  Never creates plans
+```
+
+**Setting up the plan directory**:
+
+```bash
+mkdir -p .claude/plans/{Review,Active,Completed}
+```
+
+- `Review/` — Plans awaiting your approval
+- `Active/` — Approved plans under implementation
+- `Completed/` — Archived plans (learning resource)
+
+**When to use sequential**: Complex, spec-heavy features where requirement ambiguity is expensive. Security-critical work (payments, auth, data migrations). Budget around $100–200/month vs $500–1K for parallel patterns.
+
+<Tip>
+Cost comparison: for a medium-complexity feature (e.g., JWT authentication), a single instance with two correction loops costs ~$35. The dual-instance plan → execute pattern costs ~$24 — and catches requirement gaps before implementation starts.
+</Tip>
+
+### Parallel (independent workstreams)
+
+Multiple Claude sessions work on completely independent tasks with no shared state. You are the orchestrator — you decide the splits, copy relevant findings between sessions manually, and keep the sessions from stepping on each other.
+
+```bash
+# Terminal 1: Backend feature
+cd ~/projects/api && claude
+
+# Terminal 2: Frontend feature
+cd ~/projects/web && claude
+
+# Terminal 3: Infrastructure
+cd ~/projects/infra && claude
+```
+
+**When to use parallel**: Independent features across separate repositories. Different technologies (Python microservice + React app). Prototype exploration — try three architectures simultaneously.
+
+**What parallel is NOT**: It is not Agent Teams. In the parallel pattern, you manage coordination manually. In Agent Teams, Claude manages coordination via git.
+
+### Hierarchical (Agent Teams — experimental)
+
+Multiple Claude instances work on a **shared codebase**, coordinating autonomously without active human intervention. One session acts as team lead; it breaks down tasks, spawns teammates, and synthesizes findings from all agents.
+
+<Warning>
+Agent Teams is an experimental research preview introduced in Claude Code v2.1.32 (February 2026). It requires the Opus 4.6 model and the `CLAUDE_CODE_EXPERIMENTAL_AGENT_TEAMS=1` environment variable. Stability is not guaranteed, and the feature may change. Budget for 3× token consumption compared to single-agent sessions.
+</Warning>
+
+## Agent Teams in depth
+
+### Architecture
+
+```
+┌─────────────────────────────────────────┐
+│         Team Lead (Main Session)        │
+│  - Breaks tasks into subtasks           │
+│  - Spawns teammate sessions             │
+│  - Synthesizes findings from all agents │
+│  - Coordinates via task list + mailbox  │
+└──────────────────┬──────────────────────┘
+                   │
+         ┌─────────┴─────────┐
+         │                   │
+┌────────▼───────┐  ┌────────▼───────┐
+│  Teammate 1    │◄─►  Teammate 2    │
+│ - Own context  │   │ - Own context  │
+│   (1M tokens)  │   │   (1M tokens)  │
+│ - Claims tasks │   │ - Claims tasks │
+│ - Peer-to-peer │   │ - Peer-to-peer │
+│   messaging    │   │   messaging    │
+└────────────────┘   └────────────────┘
+```
+
+Agents communicate through a **mailbox system** — direct peer-to-peer messaging, not just team lead synthesis. Teammate 1 can message Teammate 2 mid-task: "Found auth issue in line 45, adjust your API scope." Context windows remain isolated (1M tokens per agent); only explicit messages cross agent boundaries.
+
+Task claiming uses git-based locking: agents write to `.claude/tasks/` to claim work atomically.
+
+```
+.claude/tasks/
+├── task-1.lock        # Agent A claimed
+├── task-2.lock        # Agent B claimed
+└── task-3.pending     # Not yet claimed
+```
+
+### Enabling Agent Teams
+
+<Tabs>
+  <Tab title="Environment variable (session)">
+    ```bash
+    export CLAUDE_CODE_EXPERIMENTAL_AGENT_TEAMS=1
+    claude
+    ```
+  </Tab>
+  <Tab title="Settings file (persistent)">
+    Edit `~/.claude/settings.json`:
+
+    ```json
+    {
+      "env": {
+        "CLAUDE_CODE_EXPERIMENTAL_AGENT_TEAMS": "1"
+      }
+    }
+    ```
+
+    Restart Claude Code after saving.
+  </Tab>
+</Tabs>
+
+**Verify it's enabled**:
+
+```
+> Are agent teams enabled?
+```
+
+Claude should confirm it can spawn multiple agents for parallel tasks.
+
+**Requirements**:
+
+- Claude Code v2.1.32 or later
+- Opus 4.6 model (`/model opus`)
+- A git repository (coordination uses git)
+
+### Real-world results
+
+Three companies published results from production Agent Teams deployments in Anthropic's 2026 Agentic Coding Trends Report:
+
+<Accordion title="Fountain — 50% faster candidate screening">
+**Challenge**: Comprehensive codebase review across security, API design, and frontend simultaneously.
+
+**Solution**: Hierarchical multi-agent orchestration with scope-focused sub-agents:
+- **Security agent**: Vulnerabilities, auth issues, data exposure
+- **API agent**: Endpoint design, request/response validation, error handling
+- **Frontend agent**: UI patterns, accessibility, performance
+
+**Results**: 50% faster candidate screening, 40% quicker onboarding, 2× candidate conversions.
+
+**Why it worked**: Code review is read-heavy (analysis, no write conflicts). The three scopes have minimal file overlap.
+</Accordion>
+
+<Accordion title="CRED — 2× execution speed">
+**Organization**: CRED (15M+ users, financial services, India)
+
+**Solution**: Claude Code across the full development lifecycle with Agent Teams for complex tasks. Three-agent split: backend, frontend, tests — with team lead handling compliance validation.
+
+**Results**: 2× execution speed across the development lifecycle while maintaining financial services quality standards.
+
+**Why it worked**: Large codebase required parallel analysis. Financial services quality requirements justified the token cost multiplier.
+</Accordion>
+
+<Accordion title="Autonomous C compiler (Anthropic Research)">
+**Challenge**: Build an entire C compiler autonomously — multi-phase project (lexer, parser, AST, code generation, optimization).
+
+**Result**: Project completed without human intervention. Each compiler phase was assigned to a dedicated agent with clear interfaces (tokens → AST → assembly). Tests passed at completion.
+
+**Caveat from Anthropic**: "Tests passing ≠ correctness. Human oversight still important for quality assurance." Individual agents broke the project into small pieces, tracked progress, and determined next steps until completion.
+</Accordion>
+
+### Copy-paste prompt template
+
+```
+> Create a team to [TASK]:
+> - Agent 1 ([SCOPE]): [SPECIFIC MISSION]
+> - Agent 2 ([SCOPE]): [SPECIFIC MISSION]
+> - Agent 3 ([SCOPE]): [SPECIFIC MISSION]
+>
+> [FILES/DIRECTORIES TO ANALYZE]
+```
+
+**Example — security PR review**:
+
+```
+> Review PR #42 with scope-focused analysis:
+> - Rust Scope: Check ownership patterns, error handling (anyhow/thiserror),
+>   idiomatic code (context: src/**/*.rs)
+> - Security Scope: Scan for injection risks, token leaks, input sanitization
+>   (context: auth, input handling code)
+> - Performance Scope: Review allocations, async patterns, compiled regex
+>   (context: hot paths, loops)
+```
+
+## Parallel workflows with git worktrees
+
+Git worktrees let multiple Claude sessions work in isolated file trees on the same repository — each session has its own working directory, so file locking is not an issue.
+
+```bash
+# Create worktrees for parallel work
+git worktree add ../project-backend backend-branch
+git worktree add ../project-frontend frontend-branch
+
+# Session 1 works in project-backend/
+# Session 2 works in project-frontend/
+# Both sync via git commits to shared remote
+```
+
+**Best practices**:
+
+- One worktree per session
+- Commit frequently (every logical step)
+- Descriptive branch names: `agent1-backend-api`, `agent2-frontend-ui`
+- Never modify the same files across worktrees without coordination
+
+## Decision framework
+
+Use this table to pick the right topology for your task:
+
+| Criterion | Single agent | Dual-instance | Multi-instance (parallel) | Agent Teams |
+|-----------|-------------|---------------|--------------------------|-------------|
+| **Coordination** | — | Manual (human) | Manual (human) | Automatic (git + mailbox) |
+| **Setup** | Default | 2 terminals | Multiple terminals | Experimental flag + Opus |
+| **Cost** | 1× | 2× | 2× | 3×+ |
+| **Best for** | Simple tasks, &lt;5 files | Spec-heavy, quality-critical | Independent tasks, no shared state | Read-heavy, multi-layer analysis |
+| **Merge conflicts** | N/A | N/A | None (separate repos) | Automatic (with limits) |
+| **Cognitive load** | Low | Medium | High (orchestrator) | Low (observer) |
+
+**Decision tree**:
+
+```
+Task has &lt;5 files affected?
+  └─ YES → Single agent
+
+Tasks are completely independent (separate repos)?
+  └─ YES → Multi-instance (parallel)
+
+Need plan/execute separation for quality?
+  └─ YES → Dual-instance (sequential)
+
+Read-heavy analysis across a shared codebase?
+  └─ YES → Agent Teams ✓
+
+Write-heavy or many shared file modifications?
+  └─ YES → Single agent (merge conflict risk)
+
+Budget constrained?
+  └─ YES → Single agent or dual-instance
+```
+
+## Limitations to know before scaling up
+
+**Agent Teams**:
+
+- **Token cost**: 3 agents = ~3× token consumption. Cost multiplier is linear with team size.
+- **Read-heavy bias**: Teams excel at analysis (code review, debugging hypothesis testing). Write-heavy tasks with shared files produce merge conflicts.
+- **Context isolation**: Agents do not share context windows — only explicit mailbox messages cross boundaries. Agent 2 will not see Agent 1's discovery unless Agent 1 sends a message.
+- **Anti-pattern**: More than 5 agents — coordination overhead exceeds productivity gains for most tasks.
+
+**Worktrees**:
+
+- Agents must not modify the same files in different worktrees simultaneously without a merge strategy.
+
+**Dual-instance**:
+
+- Claude One (implementer) can drift from the plan. Mitigate with explicit rules in the plan file: "Follow plan steps sequentially. If you encounter blockers, STOP and report — do not improvise."

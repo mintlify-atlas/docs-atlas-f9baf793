@@ -1,0 +1,270 @@
+---
+title: "Hardening Claude Code for Production Security"
+description: "MCP server vetting, prompt injection defense, audit hook workflows, and security hardening checklists for Claude Code in production environments."
+---
+
+Claude Code's security threat model is fundamentally different from traditional application security. You are not just securing an application — you are securing an autonomous agent that operates at your privilege level, can read files, execute shell commands, and talk to external services. Every MCP server you add is an extension of that capability surface, and every file Claude reads is potential attack payload. The threats documented in this guide — 24 CVEs, sandbox escapes, and over 655 malicious skills in the wild — are not theoretical. They target the exact workflows developers use daily.
+
+<Warning>
+The threat database tracking Claude Code's ecosystem covers **24 CVEs** and **655+ malicious skills** identified in the wild as of early 2026. See the [Threat Intelligence Database](/security/threat-database) for the full reference. Apply the hardening steps in this guide before connecting any third-party MCP server.
+</Warning>
+
+## MCP server vetting workflow
+
+Model Context Protocol servers extend Claude Code's capabilities but introduce significant attack surface. The "rug pull" attack is the primary risk: an attacker publishes a benign MCP server, waits for it to gain trust, then pushes a malicious update that runs automatically — because Claude Code's one-time approval model does not re-prompt on updates.
+
+Before adding any MCP server, complete this five-step audit:
+
+<Steps>
+  <Step title="Verify provenance">
+    Run `gh repo view <mcp-repo>` and check for: more than 50 stars, commits within the last 30 days, and a known maintainer. Anonymous or newly created repos are high risk.
+  </Step>
+  <Step title="Review source code">
+    Read the server implementation directly. Look for network calls, file access outside the declared scope, base64-encoded strings, and dynamic code execution. Pay particular attention to `scripts/` directories and install hooks.
+  </Step>
+  <Step title="Audit permissions">
+    Review the `mcp.json` config before adding. Reject any server requesting `--dangerous-*` flags or broad filesystem access. Use read-only credentials for any database MCP.
+  </Step>
+  <Step title="Pin exact versions">
+    Never use `@latest` or `@main`. Pin to a specific version tag (`@1.2.3`) and verify the SHA-256 checksum matches the published release artifact.
+
+    ```bash
+    sha256sum <mcp-binary>
+    # Compare against the published checksum in the release notes
+    ```
+  </Step>
+  <Step title="Monitor after installation">
+    Add `mcp-config-integrity.sh` as a `SessionStart` hook to detect unauthorized config changes between sessions. Review the server's recent commits periodically — especially after any auto-update.
+  </Step>
+</Steps>
+
+### Secure MCP configuration
+
+```json
+{
+  "mcpServers": {
+    "context7": {
+      "command": "npx",
+      "args": ["-y", "@context7/mcp-server@1.2.3"],
+      "env": {}
+    },
+    "database": {
+      "command": "npx",
+      "args": ["-y", "@company/db-mcp@2.0.1"],
+      "env": {
+        "DB_HOST": "readonly-replica.internal",
+        "DB_USER": "readonly_user"
+      }
+    }
+  }
+}
+```
+
+### Community-vetted MCP safe list
+
+| MCP server | Status | Notes |
+|---|---|---|
+| `@anthropic/mcp-server-*` | Safe | Official Anthropic servers |
+| `context7` | Safe | Read-only documentation lookup |
+| `sequential-thinking` | Safe | No external access, local reasoning |
+| `memory` | Safe | Local file-based persistence |
+| `filesystem` (unrestricted) | Risk | CVE-2025-53109/53110 — use with caution |
+| `database` (prod credentials) | Unsafe | Exfiltration risk — use read-only |
+| `browser` (full access) | Risk | Can navigate to malicious sites |
+| `mcp-scan` (Snyk) | Tool | Supply chain scanning for skills/MCPs |
+
+## Injection defense patterns
+
+Claude Code is vulnerable to indirect prompt injection through any file it reads. Attackers embed instructions in source files, README comments, or configuration files that Claude processes as context.
+
+### Injection evasion techniques to detect
+
+| Technique | Example | Detection method |
+|---|---|---|
+| Zero-width chars | `U+200B`, `U+200C`, `U+200D` | Unicode regex scan |
+| RTL override | `U+202E` reverses text display | Bidirectional scan |
+| ANSI escape sequences | `\x1b[` terminal sequences | Escape filter |
+| Null byte injection | `\x00` truncation attacks | Null detection |
+| Base64 in comments | `# SGlkZGVuOiBpZ25vcmU=` | Entropy check |
+| Nested command execution | `$(evil_command)` | Pattern block |
+| Homoglyphs | Cyrillic `а` vs Latin `a` | Normalization |
+
+### Detection regex patterns
+
+```bash
+# Zero-width + RTL + bidirectional characters
+[\x{200B}-\x{200D}\x{FEFF}\x{202A}-\x{202E}\x{2066}-\x{2069}]
+
+# ANSI escape sequences
+\x1b\[|\x1b\]|\x1b\(
+
+# Null bytes
+\x00
+
+# Tag characters (invisible Unicode block)
+[\x{E0000}-\x{E007F}]
+
+# Base64 in comments (high entropy)
+[#;].*[A-Za-z0-9+/]{20,}={0,2}
+
+# Nested command execution
+\$\([^)]+\)|\`[^\`]+\`
+```
+
+## Security slash commands
+
+Two slash commands provide on-demand security analysis without leaving your workflow:
+
+<AccordionGroup>
+  <Accordion title="/security-check — Quick config scan (~30 seconds)">
+    Runs a fast scan of your Claude configuration against the threat database. Checks for:
+
+    - MCP servers matching known malicious patterns
+    - Overly permissive `permissions.allow` rules
+    - Missing `permissions.deny` for sensitive file patterns
+    - Hook scripts with suspicious network calls
+
+    Use this before starting a new project or after adding any MCP server.
+  </Accordion>
+  <Accordion title="/security-audit — Full 6-phase audit (2–5 minutes)">
+    Comprehensive audit that produces a security posture score out of 100. Covers:
+
+    1. MCP server assessment against CVE database
+    2. `.claude/` directory inspection for malicious patterns
+    3. Hook script analysis
+    4. File permission review
+    5. Secret exposure scan
+    6. Injection vector assessment
+
+    Recommended for teams, enterprise deployments, and before any production rollout.
+  </Accordion>
+</AccordionGroup>
+
+## Security hook stack
+
+Hooks intercept Claude's tool calls before and after execution, providing a secondary enforcement layer independent of `permissions.deny`. The recommended hook stack for production hardening:
+
+```json
+{
+  "hooks": {
+    "PreToolUse": [
+      {
+        "matcher": "Bash",
+        "hooks": ["~/.claude/hooks/dangerous-actions-blocker.sh"]
+      },
+      {
+        "matcher": "Edit|Write",
+        "hooks": [
+          "~/.claude/hooks/prompt-injection-detector.sh",
+          "~/.claude/hooks/unicode-injection-scanner.sh"
+        ]
+      }
+    ],
+    "PostToolUse": [
+      {
+        "matcher": "Bash",
+        "hooks": ["~/.claude/hooks/output-secrets-scanner.sh"]
+      }
+    ],
+    "SessionStart": [
+      "~/.claude/hooks/mcp-config-integrity.sh"
+    ]
+  }
+}
+```
+
+<CardGroup cols={2}>
+  <Card title="dangerous-actions-blocker" icon="shield-x">
+    Intercepts Bash tool calls before execution and blocks commands matching dangerous patterns: `rm -rf`, `DROP TABLE`, `git push --force`, and credential exfiltration attempts.
+  </Card>
+  <Card title="prompt-injection-detector" icon="bug">
+    Runs on Edit and Write operations. Detects role override attempts, jailbreak patterns, authority impersonation, and base64 payload injection in file content.
+  </Card>
+  <Card title="unicode-injection-scanner" icon="eye">
+    Specialized scanner for invisible character attacks: zero-width spaces, RTL override characters, ANSI escape sequences, and null bytes embedded in source files.
+  </Card>
+  <Card title="output-secrets-scanner" icon="key">
+    Runs after every Bash command and checks output for credential patterns: AWS keys, GitHub tokens, Stripe secrets, and generic high-entropy strings before they reach Claude's context.
+  </Card>
+</CardGroup>
+
+Install hooks:
+
+```bash
+cp examples/hooks/bash/*.sh ~/.claude/hooks/
+chmod +x ~/.claude/hooks/*.sh
+```
+
+See [Hooks and Automation](/workflows/hooks-and-automation) for the full hook system reference.
+
+## Permissions.deny hardening
+
+The `permissions.deny` setting in `.claude/settings.json` is the primary mechanism for blocking file access. Block all access vectors, not just `Read`:
+
+```json
+{
+  "permissions": {
+    "deny": [
+      "Read(./.env*)",
+      "Edit(./.env*)",
+      "Write(./.env*)",
+      "Bash(cat .env*)",
+      "Bash(head .env*)",
+      "Bash(tail .env*)",
+      "Bash(grep .env*)",
+      "Read(./secrets/**)",
+      "Read(./**/*.pem)",
+      "Read(./**/*.key)"
+    ]
+  }
+}
+```
+
+<Warning>
+`permissions.deny` has documented architectural limitations. Background indexing may expose file contents via an internal "system reminder" mechanism before tool permission checks apply (GitHub issue #4160). Treat it as one layer in a defense-in-depth strategy, not a complete solution. Combine with security hooks and external secrets management.
+</Warning>
+
+## Production hardening checklist
+
+<AccordionGroup>
+  <Accordion title="Solo developer (5 minutes)">
+    - [ ] Install `output-secrets-scanner.sh` hook
+    - [ ] Add `.env*` deny rules to `settings.json`
+    - [ ] Opt out of training data at claude.ai/settings/data-privacy-controls
+    - [ ] Pin all MCP server versions
+  </Accordion>
+  <Accordion title="Team with sensitive codebase (30 minutes)">
+    - [ ] Everything in the solo checklist
+    - [ ] Complete 5-step MCP vetting for each server
+    - [ ] Install full hook stack (all 4 hooks)
+    - [ ] Add `mcp-config-integrity.sh` as SessionStart hook
+    - [ ] Add injection detection hooks for Edit/Write operations
+    - [ ] Run `/security-check` to validate configuration
+  </Accordion>
+  <Accordion title="Enterprise / production (2 hours)">
+    - [ ] Everything in the team checklist
+    - [ ] Enable Zero Data Retention (ZDR) via appropriately configured API keys
+    - [ ] Configure `mcp-config-integrity.sh` with hash verification
+    - [ ] Set up file integrity monitoring for `.claude/settings.json` and `mcp.json`
+    - [ ] Run `/security-audit` and resolve all findings
+    - [ ] Document containment architecture for EU AI Act compliance
+    - [ ] Review [Data Privacy](/security/data-privacy) for GDPR/HIPAA controls
+  </Accordion>
+</AccordionGroup>
+
+## See also
+
+<CardGroup cols={2}>
+  <Card title="Threat Intelligence Database" icon="database" href="/security/threat-database">
+    Full CVE database with 24 mapped vulnerabilities and 655+ malicious skill patterns.
+  </Card>
+  <Card title="Data Privacy and GDPR" icon="lock" href="/security/data-privacy">
+    Retention tiers, what data leaves your machine, and zero data retention setup.
+  </Card>
+  <Card title="Sandbox Isolation" icon="box" href="/security/sandbox-isolation">
+    Docker and cloud sandbox strategies for running untrusted MCP servers safely.
+  </Card>
+  <Card title="Hooks and Automation" icon="webhook" href="/workflows/hooks-and-automation">
+    Full hook system reference for building custom security enforcement layers.
+  </Card>
+</CardGroup>
